@@ -74,6 +74,9 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
     }
 
     if (url.pathname.startsWith("/api/files/") && request.method === "GET") {
+      if (!env.FILES) {
+        return jsonResponse({ error: "文件服务暂未开通：本站尚未启用文件存储（R2）。" }, 503, setCookie);
+      }
       const key = url.pathname.slice("/api/files/".length).split("/").map(decodeURIComponent).join("/");
       const ok = await verifyFileSignature(env, key, url.searchParams.get("exp"), url.searchParams.get("sig"), url.hostname);
       if (!ok) {

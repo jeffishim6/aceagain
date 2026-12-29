@@ -1,1 +1,2 @@
-/* /index.html 200
+# SPA fallback is handled by Cloudflare Pages automatically;
+# an explicit /* /index.html 200 rule causes an infinite-loop warning.

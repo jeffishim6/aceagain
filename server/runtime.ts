@@ -46,8 +46,9 @@ export interface Env {
   WORKERS_AI_MODEL?: string;
   /** Workers AI vision model override (photo OCR). */
   WORKERS_AI_VISION_MODEL?: string;
-  /** Cloudflare R2 bucket binding (see wrangler.toml). */
-  FILES: R2BucketLike;
+  /** Cloudflare R2 bucket binding (see wrangler.toml). Optional: R2 may
+   *  not be enabled yet, in which case file uploads are unavailable. */
+  FILES?: R2BucketLike;
   /** Secret: API key for the OpenAI-compatible AI provider. */
   AI_API_KEY?: string;
   /** e.g. https://api.openai.com/v1 (default) or another compatible base URL. */
@@ -315,12 +316,16 @@ export function createCtx(env: Env, origin: string, viewer: Viewer): Ctx {
     db: (() => db) as Ctx["db"],
     blobs: {
       async put(key, bytes, options) {
+        if (!env.FILES) {
+          throw new Error("文件上传暂未开通：本站尚未启用文件存储（R2），请先粘贴文字内容，或等站长开通后再上传 PDF/照片/音频。");
+        }
         await env.FILES.put(key, bytes, {
           httpMetadata: { contentType: options?.contentType ?? "application/octet-stream" },
         });
       },
       getUrl: (key) => signedFileUrl(env, origin, key),
       async delete(key) {
+        if (!env.FILES) return;
         await env.FILES.delete(key);
       },
     },

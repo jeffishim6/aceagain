@@ -3,7 +3,9 @@
 # Before the first deploy:
 #   1. Create the D1 database:  wrangler d1 create ai-study-platform-db
 #      and paste the printed database_id below (it is not a secret).
-#   2. Create the R2 bucket:    wrangler r2 bucket create ai-study-platform-files
+#   2. (Optional, later) Enable R2 in the Dashboard and create the bucket:
+#        wrangler r2 bucket create ai-study-platform-files
+#      then uncomment the [[r2_buckets]] block at the bottom.
 #   3. Apply migrations:        npm run db:migrate:remote
 #   4. Set secrets (never commit them):
 #        wrangler pages secret put AI_API_KEY
@@ -41,6 +43,11 @@ database_name = "ai-study-platform-db"
 database_id = "0fa1222e-c145-4c39-9b15-ae561205abb2"
 migrations_dir = "migrations"
 
-[[r2_buckets]]
-binding = "FILES"
-bucket_name = "ai-study-platform-files"
+# R2 is intentionally not bound yet: enabling R2 requires adding a payment
+# method in the Cloudflare Dashboard. File uploads are unavailable until
+# then (the app returns a friendly Chinese error); paste-text, AI generation,
+# cards and practice work without it. To enable later: activate R2 in the
+# Dashboard, create bucket "ai-study-platform-files", then uncomment:
+# [[r2_buckets]]
+# binding = "FILES"
+# bucket_name = "ai-study-platform-files"
