@@ -1,5 +1,5 @@
 import { defineAction, z, type ActionsModule, type Ctx } from "./runtime";
-import { and, asc, desc, eq, inArray} from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { extractText, getDocumentProxy} from "unpdf";
 import * as schema from "./schema";
 
@@ -400,6 +400,93 @@ async function verifyPin(ctx: Ctx, profile: ProfileRow, pin: string): Promise<vo
   }
 }
 
+
+/* ---- Email + password login ----
+   Coexists with Google sign-in and PIN profiles: an email account is just a
+   learner profile with email + passwordHash set. Signing in rebinds the
+   profile to this browser (ownerKey) exactly like Google login, and issues
+   a session token (auth_sessions) so the login can be restored on reload.
+   No verification / password-reset email is sent yet (no mail service);
+   profiles.email_verified_at is reserved for that future flow. */
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const normalizeEmail = (email: string) => email.trim().toLowerCase();
+const EMAIL_LOGIN_ERR = "邮箱或密码不正确。";
+
+function assertEmailFormat(email: string) {
+  if (!EMAIL_RE.test(email) || email.length > 254) {
+    throw new Error("邮箱格式不正确，请检查后重试。");
+  }
+}
+function assertPasswordStrength(password: string) {
+  if (password.length < 8) throw new Error("密码至少需要 8 位。");
+  if (password.length > 128) throw new Error("密码太长，请控制在 128 位以内。");
+}
+
+const PBKDF2_ITERATIONS = 60000;
+async function pbkdf2Hex(password: string, saltHex: string, iterations: number): Promise<string> {
+  const salt = new Uint8Array(saltHex.match(/.{2}/g)!.map((b) => parseInt(b, 16)));
+  const key = await crypto.subtle.importKey(
+    "raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"],
+  );
+  const bits = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", hash: "SHA-256", salt, iterations }, key, 256,
+  );
+  return hex(new Uint8Array(bits));
+}
+/** Salted PBKDF2-SHA256, stored as pbkdf2-sha256$<iter>$<salt>$<hash>. */
+async function hashPassword(password: string): Promise<string> {
+  const salt = randomHex(16);
+  const hash = await pbkdf2Hex(password, salt, PBKDF2_ITERATIONS);
+  return `pbkdf2-sha256$${PBKDF2_ITERATIONS}$${salt}$${hash}`;
+}
+async function verifyPassword(password: string, stored: string | null): Promise<boolean> {
+  if (!stored) {
+    // Spend comparable time so timing does not reveal account existence.
+    await pbkdf2Hex(password, "0".repeat(32), PBKDF2_ITERATIONS).catch(() => "");
+    return false;
+  }
+  const [scheme, iterStr, salt, expected] = stored.split("$");
+  if (scheme !== "pbkdf2-sha256" || !salt || !expected) return false;
+  const actual = await pbkdf2Hex(password, salt, Number(iterStr) || PBKDF2_ITERATIONS);
+  if (actual.length !== expected.length) return false;
+  let diff = 0;
+  for (let i = 0; i < actual.length; i++) diff |= actual.charCodeAt(i) ^ expected.charCodeAt(i);
+  return diff === 0;
+}
+
+async function findProfileByEmail(ctx: Ctx, email: string): Promise<ProfileRow | null> {
+  const db = ctx.db<typeof schema>();
+  const [row] = await db.select().from(schema.profiles)
+    .where(sql`lower(${schema.profiles.email}) = ${email}`);
+  return row ?? null;
+}
+async function findGoogleProfileByEmail(ctx: Ctx, email: string): Promise<ProfileRow | null> {
+  const db = ctx.db<typeof schema>();
+  const [row] = await db.select().from(schema.profiles)
+    .where(sql`lower(${schema.profiles.googleEmail}) = ${email}`);
+  return row ?? null;
+}
+
+/** Bind profile to this browser, make it active, issue a session token. */
+async function startEmailSession(ctx: Ctx, profile: ProfileRow): Promise<{ profile: ProfileRow; sessionToken: string }> {
+  const db = ctx.db<typeof schema>();
+  let current = profile;
+  if (profile.ownerKey !== viewerKey(ctx)) {
+    const [row] = await db.update(schema.profiles)
+      .set({ ownerKey: viewerKey(ctx), updatedAt: new Date() })
+      .where(eq(schema.profiles.id, profile.id)).returning();
+    if (row) current = row;
+  }
+  const sessionToken = randomHex(32);
+  await db.insert(schema.authSessions).values({
+    tokenHash: await sha256Hex(sessionToken), profileId: current.id, kind: "email",
+    expiresAt: new Date(Date.now() + 30 * 86400000),
+  });
+  await setActiveProfile(ctx, current.id);
+  return { profile: current, sessionToken };
+}
+
 const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 function randomCode(groups: number, perGroup = 4): string {
   const bytes = crypto.getRandomValues(new Uint8Array(groups * perGroup));
@@ -422,6 +509,7 @@ async function profileOut(ctx: Ctx, p: ProfileRow) {
     id: p.id, name: p.name, color: p.color, category: p.category, targetScore: p.targetScore,
     examDate: p.examDate, language: p.language, privacy: privacyOf(p),
     hasPin: !!p.pinHash, isDefault: p.isDefault === 1,
+    email: p.email, hasPassword: !!p.passwordHash,
     googleEmail: p.googleEmail, googleName: p.googleName,
     googleAvatarUrl: p.googleAvatarBlobKey
       ? await ctx.blobs.getUrl(p.googleAvatarBlobKey).catch(() => null) : null,
@@ -435,6 +523,7 @@ const profileOutSchema = z.object({
     defaultSharePermission: z.string(), showProgressInGroups: z.boolean(), allowGroupLeaderboard: z.boolean(),
   }),
   hasPin: z.boolean(), isDefault: z.boolean(),
+  email: z.string().nullable(), hasPassword: z.boolean(),
   googleEmail: z.string().nullable(), googleName: z.string().nullable(),
   googleAvatarUrl: z.string().nullable(), createdAt: z.string(),
 });
@@ -500,6 +589,7 @@ async function deleteProfileData(ctx: Ctx, profileId: number) {
   await db.delete(schema.groupItems).where(eq(schema.groupItems.createdByProfileId, profileId));
   await db.delete(schema.groupMembers).where(eq(schema.groupMembers.profileId, profileId));
   await db.delete(schema.googleSessions).where(eq(schema.googleSessions.profileId, profileId));
+  await db.delete(schema.authSessions).where(eq(schema.authSessions.profileId, profileId));
   await db.delete(schema.settings).where(eq(schema.settings.key, `examGoal:${profileId}`));
   await db.delete(schema.settings).where(eq(schema.settings.key, `writingCardMaterialId:${profileId}`));
   await db.delete(schema.profiles).where(eq(schema.profiles.id, profileId));
@@ -2573,6 +2663,7 @@ description: "Switches the active learner profile, verifying the profile PIN ser
 request: z.object({
   id: z.number().int(),
   pin: z.string().max(6).default(""),
+  password: z.string().max(128).default(""),
 }),
 response: z.object({ profile: profileOutSchema }),
 async handler(ctx, args) {
@@ -2582,6 +2673,9 @@ async handler(ctx, args) {
     throw new Error("找不到该档案，或它不属于当前浏览器身份。");
   }
   await verifyPin(ctx, target, args.pin);
+  if (target.passwordHash && !(await verifyPassword(args.password, target.passwordHash))) {
+    throw new Error("这是邮箱账号档案，切换时请输入该账号的密码。");
+  }
   await setActiveProfile(ctx, target.id);
   ctx.invalidateQueries();
   return { profile: await profileOut(ctx, target) };
@@ -2627,6 +2721,7 @@ request: z.object({
   id: z.number().int(),
   confirmName: z.string().max(30),
   pin: z.string().max(6).default(""),
+  password: z.string().max(128).default(""),
 }),
 response: z.object({ ok: z.boolean() }),
 async handler(ctx, args) {
@@ -2635,6 +2730,9 @@ async handler(ctx, args) {
   if (!target || target.ownerKey !== viewerKey(ctx)) throw new Error("找不到该档案，或它不属于当前浏览器身份。");
   if (args.confirmName.trim() !== target.name) throw new Error("确认昵称不一致，已取消删除。");
   await verifyPin(ctx, target, args.pin);
+  if (target.passwordHash && !(await verifyPassword(args.password, target.passwordHash))) {
+    throw new Error("这是邮箱账号档案，删除时请输入该账号的密码。");
+  }
   const active = await activeProfile(ctx);
   await deleteProfileData(ctx, target.id);
   if (active?.id === target.id) {
@@ -2651,6 +2749,7 @@ description: "Merges another of your profiles (e.g. the default or guest-era pro
 request: z.object({
   sourceId: z.number().int(),
   pin: z.string().max(6).default(""),
+  password: z.string().max(128).default(""),
 }),
 response: z.object({ ok: z.boolean(), message: z.string() }),
 async handler(ctx, args) {
@@ -2660,6 +2759,9 @@ async handler(ctx, args) {
   const [source] = await db.select().from(schema.profiles).where(eq(schema.profiles.id, args.sourceId));
   if (!source || source.ownerKey !== viewerKey(ctx)) throw new Error("找不到要合并的档案，或它不属于当前浏览器身份。");
   await verifyPin(ctx, source, args.pin);
+  if (source.passwordHash && !(await verifyPassword(args.password, source.passwordHash))) {
+    throw new Error("这是邮箱账号档案，合并时请输入该账号的密码。");
+  }
   await mergeProfileData(ctx, source.id, active.id);
   ctx.invalidateQueries();
   return { ok: true, message: `已把「${source.name}」的全部数据合并到「${active.name}」。` };
@@ -3238,6 +3340,160 @@ async handler(ctx, args) {
   });
   ctx.invalidateQueries();
   return { ok: true };
+},
+}),
+
+
+/* ---- Email + password login ---- */
+
+emailRegister: defineAction({
+description: "Registers a new learner profile with email + password (PBKDF2-hashed, never plain text) and signs in. No verification email is sent yet.",
+request: z.object({
+  email: z.string().trim().max(254),
+  password: z.string().max(128),
+  name: z.string().trim().max(30).default(""),
+}),
+response: z.object({ profile: profileOutSchema, sessionToken: z.string() }),
+async handler(ctx, args) {
+  const email = normalizeEmail(args.email);
+  assertEmailFormat(email);
+  assertPasswordStrength(args.password);
+  if (await findProfileByEmail(ctx, email)) {
+    throw new Error("该邮箱已注册，请直接用邮箱和密码登录。");
+  }
+  const googleProfile = await findGoogleProfileByEmail(ctx, email);
+  if (googleProfile && !googleProfile.passwordHash) {
+    throw new Error("该邮箱已通过 Google 登录注册，请使用上方「使用 Google 登录」进入，不要重复注册。");
+  }
+  const db = ctx.db<typeof schema>();
+  let row: ProfileRow | undefined;
+  try {
+    [row] = await db.insert(schema.profiles).values({
+      ownerKey: viewerKey(ctx),
+      name: args.name || email.split("@")[0] || "学习者",
+      color: "#1d6fb8", category: "school",
+      email, passwordHash: await hashPassword(args.password),
+      // emailVerifiedAt stays null until a verification-mail flow exists.
+    }).returning();
+  } catch {
+    // Unique index race: another request registered the same email first.
+    throw new Error("该邮箱已注册，请直接用邮箱和密码登录。");
+  }
+  if (!row) throw new Error("注册失败，请重试。");
+  const session = await startEmailSession(ctx, row);
+  ctx.invalidateQueries();
+  return { profile: await profileOut(ctx, session.profile), sessionToken: session.sessionToken };
+},
+}),
+
+emailLogin: defineAction({
+description: "Signs in with email + password. Errors are uniform so they do not reveal whether an account exists; repeated failures lock the account briefly.",
+request: z.object({
+  email: z.string().trim().max(254),
+  password: z.string().max(128),
+}),
+response: z.object({ profile: profileOutSchema, sessionToken: z.string() }),
+async handler(ctx, args) {
+  const email = normalizeEmail(args.email);
+  assertEmailFormat(email);
+  const profile = await findProfileByEmail(ctx, email);
+  if (profile?.passwordLockedUntil && profile.passwordLockedUntil.getTime() > Date.now()) {
+    const mins = Math.max(1, Math.ceil((profile.passwordLockedUntil.getTime() - Date.now()) / 60000));
+    throw new Error(`密码输入错误次数过多，已暂时锁定，请 ${mins} 分钟后再试。`);
+  }
+  const ok = await verifyPassword(args.password, profile?.passwordHash ?? null);
+  if (!profile || !ok) {
+    if (profile) {
+      const db = ctx.db<typeof schema>();
+      const fails = profile.passwordFailCount + 1;
+      await db.update(schema.profiles).set({
+        passwordFailCount: fails,
+        passwordLockedUntil: fails >= 5 ? new Date(Date.now() + 5 * 60000) : null,
+      }).where(eq(schema.profiles.id, profile.id));
+      if (fails >= 5) throw new Error("邮箱或密码不正确，错误次数过多，已锁定 5 分钟。");
+    }
+    throw new Error(EMAIL_LOGIN_ERR);
+  }
+  if (profile.passwordFailCount) {
+    const db = ctx.db<typeof schema>();
+    await db.update(schema.profiles)
+      .set({ passwordFailCount: 0, passwordLockedUntil: null })
+      .where(eq(schema.profiles.id, profile.id));
+    profile.passwordFailCount = 0;
+    profile.passwordLockedUntil = null;
+  }
+  const session = await startEmailSession(ctx, profile);
+  ctx.invalidateQueries();
+  return { profile: await profileOut(ctx, session.profile), sessionToken: session.sessionToken };
+},
+}),
+
+emailSession: defineAction({
+description: "Restores an email sign-in session from its token and switches to the bound profile.",
+request: z.object({ token: z.string().min(16).max(200) }),
+response: z.object({ profile: profileOutSchema }),
+async handler(ctx, args) {
+  const db = ctx.db<typeof schema>();
+  const [session] = await db.select().from(schema.authSessions)
+    .where(eq(schema.authSessions.tokenHash, await sha256Hex(args.token)));
+  if (!session || session.kind !== "email" || session.expiresAt.getTime() <= Date.now()) {
+    throw new Error("邮箱登录会话已过期，请重新登录。");
+  }
+  const [profile] = await db.select().from(schema.profiles).where(eq(schema.profiles.id, session.profileId));
+  if (!profile || !profile.email || !profile.passwordHash) {
+    throw new Error("邮箱账号已不存在，请重新登录。");
+  }
+  if (profile.ownerKey !== viewerKey(ctx)) {
+    await db.update(schema.profiles).set({ ownerKey: viewerKey(ctx) }).where(eq(schema.profiles.id, profile.id));
+    profile.ownerKey = viewerKey(ctx);
+  }
+  await setActiveProfile(ctx, profile.id);
+  ctx.invalidateQueries();
+  return { profile: await profileOut(ctx, profile) };
+},
+}),
+
+emailLogout: defineAction({
+description: "Signs out of the email account on this device (revokes the session token) and locks to guest mode. Profile data is kept.",
+request: z.object({ token: z.string().max(200).default("") }),
+response: z.object({ ok: z.boolean() }),
+async handler(ctx, args) {
+  const db = ctx.db<typeof schema>();
+  if (args.token) {
+    await db.delete(schema.authSessions)
+      .where(eq(schema.authSessions.tokenHash, await sha256Hex(args.token)));
+  }
+  await setActiveProfile(ctx, null);
+  ctx.invalidateQueries();
+  return { ok: true };
+},
+}),
+
+changePassword: defineAction({
+description: "Changes the active email account's password after verifying the current one; other sessions are revoked and a fresh session token is issued.",
+request: z.object({
+  currentPassword: z.string().max(128),
+  newPassword: z.string().max(128),
+}),
+response: z.object({ ok: z.boolean(), sessionToken: z.string() }),
+async handler(ctx, args) {
+  const profile = await requireProfile(ctx);
+  if (!profile.email || !profile.passwordHash) {
+    throw new Error("当前档案不是邮箱账号，没有可修改的密码。");
+  }
+  assertPasswordStrength(args.newPassword);
+  if (!(await verifyPassword(args.currentPassword, profile.passwordHash))) {
+    throw new Error("当前密码不正确。");
+  }
+  const db = ctx.db<typeof schema>();
+  await db.update(schema.profiles).set({
+    passwordHash: await hashPassword(args.newPassword),
+    passwordFailCount: 0, passwordLockedUntil: null, updatedAt: new Date(),
+  }).where(eq(schema.profiles.id, profile.id));
+  await db.delete(schema.authSessions).where(eq(schema.authSessions.profileId, profile.id));
+  const session = await startEmailSession(ctx, profile);
+  ctx.invalidateQueries();
+  return { ok: true, sessionToken: session.sessionToken };
 },
 }),
 

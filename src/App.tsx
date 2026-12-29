@@ -8,7 +8,7 @@ import {
   GraduationCap, Layers, Lightbulb, ListChecks, ListOrdered, Loader2, MessageCircleQuestion,
   Headphones, Mic, NotebookPen, Pause, Pencil, Play, Plus, RotateCcw, Search, Sparkles, Square, Target, Timer, Trash2, Volume2,
   TrendingUp, Upload, X, XCircle, CheckCircle2, PenLine, Copy, Download, History, Languages,
-  Share2, Users, Lock, LogOut, ShieldCheck, KeyRound, Heart, MessageSquare, User,
+  Share2, Users, Lock, LogOut, ShieldCheck, KeyRound, Heart, MessageSquare, User, Mail, Eye, EyeOff,
 } from "lucide-react";
 import type { Actions } from "../server/actions";
 import { api, type ApiResponse } from "./api";
@@ -125,6 +125,12 @@ export function App() {
       api.googleSession({ token })
         .then(() => qc.invalidateQueries())
         .catch(() => safeStorage.remove("googleSessionToken"));
+    }
+    const emailToken = safeStorage.get("emailSessionToken");
+    if (emailToken && !activeProfile?.email) {
+      api.emailSession({ token: emailToken })
+        .then(() => qc.invalidateQueries())
+        .catch(() => safeStorage.remove("emailSessionToken"));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [account.data]);
@@ -4623,6 +4629,173 @@ function SharePreviewView({ preview, onImport, importing, importLabel }: {
   );
 }
 
+
+/* ---- Email + password login UI ---- */
+
+function EmailSection({ active, onDone }: {
+  active: Profile | null; onDone: (msg: string) => void;
+}) {
+  const qc = useQueryClient();
+  const [mode, setMode] = useState<"login" | "register">("login");
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [error, setError] = useState("");
+  const [showChange, setShowChange] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+
+  const submit = useMutation({
+    mutationFn: () => mode === "register"
+      ? api.emailRegister({ email: email.trim(), password, name: name.trim() })
+      : api.emailLogin({ email: email.trim(), password }),
+    onSuccess: (r) => {
+      safeStorage.set("emailSessionToken", r.sessionToken);
+      setPassword("");
+      qc.invalidateQueries();
+      onDone(mode === "register"
+        ? `已用邮箱注册并创建学习者档案「${r.profile.name}」，之后用同一邮箱和密码即可回到这份数据。`
+        : `已用邮箱登录，回到档案「${r.profile.name}」。`);
+    },
+    onError: (e) => setError(errMsg(e)),
+  });
+  const logout = useMutation({
+    mutationFn: () => api.emailLogout({ token: safeStorage.get("emailSessionToken") ?? "" }),
+    onSuccess: () => {
+      safeStorage.remove("emailSessionToken");
+      qc.invalidateQueries();
+      onDone("已退出邮箱登录并锁定档案，数据仍保存在档案中。");
+    },
+    onError: (e) => setError(errMsg(e)),
+  });
+  const change = useMutation({
+    mutationFn: () => api.changePassword({ currentPassword, newPassword }),
+    onSuccess: (r) => {
+      safeStorage.set("emailSessionToken", r.sessionToken);
+      setCurrentPassword(""); setNewPassword(""); setShowChange(false);
+      qc.invalidateQueries();
+      onDone("密码已修改，其他设备上的登录已失效。");
+    },
+    onError: (e) => setError(errMsg(e)),
+  });
+
+  const passwordField = (
+    id: string, label: string, value: string, setValue: (v: string) => void,
+    autoComplete: string, placeholder: string,
+  ) => (
+    <div>
+      <label htmlFor={id} className="text-sm font-medium">{label}</label>
+      <div className="relative mt-1">
+        <input id={id} type={showPassword ? "text" : "password"} autoComplete={autoComplete}
+          value={value} onChange={(e) => setValue(e.target.value)} placeholder={placeholder}
+          className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5 pr-11" />
+        <button type="button" aria-label={showPassword ? "隐藏密码" : "显示密码"}
+          aria-pressed={showPassword} onClick={() => setShowPassword((v) => !v)}
+          className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded-full p-2 text-[var(--dim)]">
+          {showPassword ? <EyeOff className="h-4 w-4" aria-hidden /> : <Eye className="h-4 w-4" aria-hidden />}
+        </button>
+      </div>
+    </div>
+  );
+
+  return (
+    <section className="rounded-[var(--radius)] bg-[var(--surface)] p-5" aria-label="邮箱登录">
+      <h2 className="font-serif-cn flex items-center gap-2 text-lg font-bold">
+        <Mail className="h-5 w-5 text-[var(--teal)]" aria-hidden />邮箱登录
+      </h2>
+      {active?.email ? (
+        <div className="mt-3">
+          <div className="flex items-center gap-3">
+            <Avatar profile={active} size={44} />
+            <div className="min-w-0">
+              <p className="truncate font-semibold">{active.name}</p>
+              <p className="truncate text-sm text-[var(--dim)]">已用邮箱登录：{active.email}</p>
+            </div>
+          </div>
+          <p className="mt-2 text-sm text-[var(--dim)]">
+            换设备时用同一邮箱和密码登录即可回到这份档案与数据。密码只以加盐哈希保存在服务端。
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button type="button" aria-expanded={showChange} onClick={() => setShowChange((v) => !v)}
+              className="inline-flex items-center gap-1.5 rounded-full bg-[var(--surface2)] px-4 py-2.5 text-sm font-semibold">
+              <KeyRound className="h-4 w-4" aria-hidden />修改密码
+            </button>
+            <button type="button" disabled={logout.isPending} onClick={() => logout.mutate()}
+              className="inline-flex items-center gap-1.5 rounded-full bg-[var(--surface2)] px-4 py-2.5 text-sm font-semibold disabled:opacity-60">
+              <LogOut className="h-4 w-4" aria-hidden />退出邮箱登录
+            </button>
+          </div>
+          {showChange && (
+            <div className="mt-3 space-y-3">
+              {passwordField("email-current-password", "当前密码", currentPassword, setCurrentPassword, "current-password", "输入当前密码")}
+              {passwordField("email-new-password", "新密码（至少 8 位）", newPassword, setNewPassword, "new-password", "输入新密码")}
+              <button type="button" disabled={change.isPending}
+                onClick={() => {
+                  if (newPassword.length < 8) { setError("新密码至少需要 8 位。"); return; }
+                  setError(""); change.mutate();
+                }}
+                className="w-full rounded-full bg-[var(--accent)] py-2.5 font-semibold text-[var(--on-accent)] disabled:opacity-60">
+                {change.isPending ? <Spinner label="修改中…" /> : "确认修改密码"}
+              </button>
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="mt-3">
+          <p className="text-sm leading-relaxed text-[var(--dim)]">
+            没有 Google 账号也可以用邮箱注册：首次注册自动创建学习者档案，之后用同一邮箱和密码回到同一份数据，换设备也能登录。
+          </p>
+          <div className="mt-3 grid grid-cols-2 gap-1 rounded-full bg-[var(--surface2)] p-1" role="tablist" aria-label="邮箱登录或注册">
+            {(["login", "register"] as const).map((m) => (
+              <button key={m} type="button" role="tab" aria-selected={mode === m}
+                onClick={() => { setMode(m); setError(""); }}
+                className={`rounded-full py-2 text-sm font-semibold ${mode === m ? "bg-[var(--surface)]" : "text-[var(--dim)]"}`}>
+                {m === "login" ? "登录" : "注册"}
+              </button>
+            ))}
+          </div>
+          <div className="mt-3 space-y-3">
+            {mode === "register" && (
+              <div>
+                <label htmlFor="email-name" className="text-sm font-medium">昵称（可选）</label>
+                <input id="email-name" {...FIELDS.emailRegister.name} value={name}
+                  onChange={(e) => setName(e.target.value)} placeholder="不填则用邮箱前缀"
+                  className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5" />
+              </div>
+            )}
+            <div>
+              <label htmlFor="email-address" className="text-sm font-medium">邮箱</label>
+              <input id="email-address" {...FIELDS.emailLogin.email} type="email" autoComplete="email"
+                value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com"
+                className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5" />
+            </div>
+            {passwordField("email-password", mode === "register" ? "密码（至少 8 位）" : "密码",
+              password, setPassword, mode === "register" ? "new-password" : "current-password",
+              mode === "register" ? "设置一个至少 8 位的密码" : "输入密码")}
+          </div>
+          <button type="button" disabled={submit.isPending}
+            onClick={() => {
+              if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim())) { setError("邮箱格式不正确，请检查后重试。"); return; }
+              if (mode === "register" && password.length < 8) { setError("密码至少需要 8 位。"); return; }
+              if (!password) { setError("请输入密码。"); return; }
+              setError(""); submit.mutate();
+            }}
+            className="mt-3 flex w-full items-center justify-center gap-2 rounded-full bg-[var(--accent)] py-3 font-semibold text-[var(--on-accent)] disabled:opacity-60">
+            {submit.isPending
+              ? <Spinner label={mode === "register" ? "注册中…" : "登录中…"} />
+              : (mode === "register" ? "用邮箱注册" : "用邮箱登录")}
+          </button>
+          <p className="mt-2 text-xs leading-relaxed text-[var(--dim)]">
+            暂不支持邮箱验证和找回密码（本站尚无发信服务），请确认邮箱填写无误并妥善保存密码，忘记密码将无法找回账号。
+          </p>
+        </div>
+      )}
+      {error && <div className="mt-3"><ErrorNote text={error} /></div>}
+    </section>
+  );
+}
+
 /* ---- Google Sign-In UI ---- */
 
 declare global {
@@ -4945,7 +5118,7 @@ function AccountView({ go }: { go: (v: View) => void }) {
       <h1 className="font-serif-cn text-3xl font-bold">我的</h1>
       <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">
         这里是「学习者档案 + PIN」，绑定当前浏览器（{data.viewerKind === "owner" ? "站长" : "本浏览器访客"}）；
-        用 Google 登录后，档案与数据会跟随你的 Google 账号，换设备登录同一账号即可回到同一份数据。
+        用邮箱或 Google 登录后，档案与数据会跟随你的账号，换设备登录同一账号即可回到同一份数据。
       </p>
       {notice && <p className="mt-3 rounded-lg bg-[var(--teal-bg)] px-3 py-2 text-sm text-[var(--teal)]" role="status">{notice}</p>}
       {error && <div className="mt-3"><ErrorNote text={error} /></div>}
@@ -4962,7 +5135,7 @@ function AccountView({ go }: { go: (v: View) => void }) {
                   {active.targetScore ? ` · 目标 ${active.targetScore}` : ""}
                   {active.examDate ? ` · ${active.examDate} 考试` : ""}
                   {active.hasPin ? " · 已设 PIN" : ""}
-                  {active.googleEmail ? ` · Google ${active.googleEmail}` : ""}
+                  {active.email ? ` · 邮箱 ${active.email}` : ""}{active.googleEmail ? ` · Google ${active.googleEmail}` : ""}
                 </p>
               </div>
               <LockButton onDone={done} onFail={fail} />
@@ -4979,6 +5152,8 @@ function AccountView({ go }: { go: (v: View) => void }) {
             </div>
           )}
         </section>
+
+        <EmailSection active={active} onDone={done} />
 
         <GoogleSection account={data} active={active} onDone={done} />
 
@@ -4998,7 +5173,7 @@ function AccountView({ go }: { go: (v: View) => void }) {
             <li>口语录音不提供分享；完整作文、批改、错题概况、进度与听力稿都需要单独勾选，默认不包含。</li>
             <li>分享码为随机生成、服务端只保存其哈希；撤销或过期后立即失效。</li>
             <li>小组排行榜默认关闭，且只有成员本人开启「允许小组排行榜」后才显示其统计。</li>
-            <li>PIN 只以加盐哈希保存在服务端。忘记 PIN 时：本站没有邮箱找回；如果该档案已绑定 Google，可用 Google 登录进入后重设 PIN。平台不会提供绕过 PIN 的入口，请妥善保管 PIN。</li>
+            <li>PIN 与邮箱密码都只以加盐哈希保存在服务端。忘记 PIN 时：如果该档案已绑定 Google，可用 Google 登录进入后重设 PIN。邮箱账号暂不支持找回密码（本站尚无发信服务），请妥善保存密码。平台不会提供绕过 PIN 或密码的入口。</li>
           </ul>
         </section>
       </div>
@@ -5011,7 +5186,12 @@ function LockButton({ onDone, onFail }: { onDone: (m: string) => void; onFail: (
   const qc = useQueryClient();
   const lock = useMutation({
     mutationFn: () => api.lockProfile({}),
-    onSuccess: () => { qc.invalidateQueries(); onDone("已锁定档案，进入游客模式。切换回档案时如设了 PIN 需输入 PIN。"); },
+    onSuccess: () => {
+      safeStorage.remove("emailSessionToken");
+      safeStorage.remove("googleSessionToken");
+      qc.invalidateQueries();
+      onDone("已锁定档案，进入游客模式。切换回档案时如设了 PIN 或邮箱密码需重新输入。");
+    },
     onError: onFail,
   });
   return (
@@ -5028,11 +5208,12 @@ function ProfileList({ account, active, go, onDone, onFail }: {
 }) {
   const qc = useQueryClient();
   const [pins, setPins] = useState<Record<number, string>>({});
+  const [passwords, setPasswords] = useState<Record<number, string>>({});
   const [confirmDelete, setConfirmDelete] = useState<number | null>(null);
   const [confirmNames, setConfirmNames] = useState<Record<number, string>>({});
 
   const switchTo = useMutation({
-    mutationFn: (p: Profile) => api.switchProfile({ id: p.id, pin: pins[p.id] ?? "" }),
+    mutationFn: (p: Profile) => api.switchProfile({ id: p.id, pin: pins[p.id] ?? "", password: passwords[p.id] ?? "" }),
     onSuccess: (r) => {
       qc.invalidateQueries();
       onDone(`已切换到档案「${r.profile.name}」，所有页面显示该档案的数据。`);
@@ -5041,13 +5222,13 @@ function ProfileList({ account, active, go, onDone, onFail }: {
     onError: onFail,
   });
   const merge = useMutation({
-    mutationFn: (p: Profile) => api.mergeProfile({ sourceId: p.id, pin: pins[p.id] ?? "" }),
+    mutationFn: (p: Profile) => api.mergeProfile({ sourceId: p.id, pin: pins[p.id] ?? "", password: passwords[p.id] ?? "" }),
     onSuccess: (r) => { qc.invalidateQueries(); onDone(r.message); },
     onError: onFail,
   });
   const del = useMutation({
     mutationFn: (p: Profile) => api.deleteProfile({
-      id: p.id, confirmName: confirmNames[p.id] ?? "", pin: pins[p.id] ?? "",
+      id: p.id, confirmName: confirmNames[p.id] ?? "", pin: pins[p.id] ?? "", password: passwords[p.id] ?? "",
     }),
     onSuccess: () => { qc.invalidateQueries(); setConfirmDelete(null); onDone("档案及其全部数据已删除。"); },
     onError: onFail,
@@ -5076,11 +5257,20 @@ function ProfileList({ account, active, go, onDone, onFail }: {
                   <p className="truncate text-sm text-[var(--dim)]">
                     {categoryLabel(p.category)}{p.targetScore ? ` · 目标 ${p.targetScore}` : ""}
                     {p.examDate ? ` · ${p.examDate} 考试` : ""}
-                    {p.hasPin ? " · PIN 保护" : ""}{p.googleEmail ? ` · Google ${p.googleEmail}` : ""}
+                    {p.hasPin ? " · PIN 保护" : ""}{p.email ? ` · 邮箱 ${p.email}` : ""}{p.googleEmail ? ` · Google ${p.googleEmail}` : ""}
                   </p>
                 </div>
               </div>
               <div className="mt-3 flex flex-wrap items-center gap-2">
+                {p.hasPassword && !isActive && (
+                  <>
+                    <label htmlFor={`pw-${p.id}`} className="sr-only">{p.name} 的邮箱账号密码</label>
+                    <input id={`pw-${p.id}`} type="password" autoComplete="current-password"
+                      placeholder="输入邮箱账号密码" value={passwords[p.id] ?? ""}
+                      onChange={(e) => setPasswords((v) => ({ ...v, [p.id]: e.target.value }))}
+                      className="w-44 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2" />
+                  </>
+                )}
                 {p.hasPin && (
                   <>
                     <label htmlFor={`pin-${p.id}`} className="sr-only">{p.name} 的 PIN</label>
@@ -5112,7 +5302,7 @@ function ProfileList({ account, active, go, onDone, onFail }: {
                 <div className="mt-3 rounded-lg bg-[var(--coral-bg)] p-3" role="alertdialog" aria-label={`确认删除档案 ${p.name}`}>
                   <p className="text-sm text-[var(--coral)]">
                     将永久删除「{p.name}」及全部数据（资料、卡片、题集、答题、听力、口语录音、写作、导师对话、分享），不可恢复。
-                    请输入档案昵称确认{p.hasPin ? "，并在上方输入 PIN" : ""}。
+                    请输入档案昵称确认{p.hasPin ? "，并在上方输入 PIN" : ""}{p.hasPassword ? "，并在上方输入邮箱账号密码" : ""}。
                   </p>
                   <div className="mt-2 flex flex-wrap gap-2">
                     <label htmlFor={`del-name-${p.id}`} className="sr-only">输入档案昵称确认删除</label>

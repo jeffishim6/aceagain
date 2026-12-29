@@ -205,6 +205,14 @@ export const profiles = sqliteTable("profiles", {
   googleEmail: text("google_email"),
   googleName: text("google_name"),
   googleAvatarBlobKey: text("google_avatar_blob_key"),
+  // Email + password login. email is stored lowercased; passwordHash is a
+  // self-describing PBKDF2 string (never plain text). emailVerifiedAt is
+  // reserved for a future verification-email flow (not yet sent).
+  email: text("email"),
+  passwordHash: text("password_hash"),
+  passwordFailCount: integer("password_fail_count").notNull().default(0),
+  passwordLockedUntil: integer("password_locked_until", { mode: "timestamp_ms" }),
+  emailVerifiedAt: integer("email_verified_at", { mode: "timestamp_ms" }),
   isDefault: integer("is_default").notNull().default(0),
   createdAt: ts("created_at"),
   updatedAt: ts("updated_at"),
@@ -275,5 +283,14 @@ export const authNonces = sqliteTable("auth_nonces", {
   viewerKey: text("viewer_key").notNull(),
   expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
   usedAt: integer("used_at", { mode: "timestamp_ms" }),
+  createdAt: ts("created_at"),
+});
+
+export const authSessions = sqliteTable("auth_sessions", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  tokenHash: text("token_hash").notNull(),
+  profileId: integer("profile_id").notNull(),
+  kind: text("kind").notNull().default("email"),
+  expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
   createdAt: ts("created_at"),
 });
