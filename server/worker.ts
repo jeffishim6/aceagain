@@ -62,7 +62,8 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
         databaseBound: !!env.DB,
         filesBound: !!env.FILES,
         googleConfigured: !!env.GOOGLE_CLIENT_ID,
-        aiConfigured: !!env.AI_API_KEY,
+        aiConfigured: !!env.AI_API_KEY || !!env.AI,
+        aiProvider: env.AI_API_KEY ? "external" : env.AI ? "workers-ai" : "none",
         aiModel: env.AI_MODEL || "gpt-4o-mini",
         fileSigningConfigured: !!env.AUTH_SECRET,
       }, 200, setCookie);

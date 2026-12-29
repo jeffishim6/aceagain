@@ -28,12 +28,17 @@ AI_BASE_URL = "https://api.openai.com/v1"
 AI_MODEL = "gpt-4o-mini"
 # Public Google OAuth Web Client ID, e.g. "xxxx.apps.googleusercontent.com".
 # Fill in your own, or set it in the Pages dashboard. Not a secret.
-GOOGLE_CLIENT_ID = ""
+WORKERS_AI_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
+WORKERS_AI_VISION_MODEL = "@cf/meta/llama-3.2-11b-vision-instruct"
+GOOGLE_CLIENT_ID = "917967367871-719a2v4g6r1g5b6tud9cbcbnfub7t6n5.apps.googleusercontent.com"
+
+[ai]
+binding = "AI"
 
 [[d1_databases]]
 binding = "DB"
 database_name = "ai-study-platform-db"
-database_id = "REPLACE_WITH_D1_DATABASE_ID"
+database_id = "0fa1222e-c145-4c39-9b15-ae561205abb2"
 migrations_dir = "migrations"
 
 [[r2_buckets]]

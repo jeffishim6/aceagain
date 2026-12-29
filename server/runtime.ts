@@ -33,9 +33,19 @@ export interface R2BucketLike {
   delete(key: string): Promise<void>;
 }
 
+export interface WorkersAiLike {
+  run(model: string, input: Record<string, unknown>): Promise<{ response?: string } | string>;
+}
+
 export interface Env {
   /** Cloudflare D1 database binding (see wrangler.toml). */
   DB: unknown;
+  /** Cloudflare Workers AI binding (free tier). Used when AI_API_KEY is unset. */
+  AI?: WorkersAiLike;
+  /** Workers AI text model override. */
+  WORKERS_AI_MODEL?: string;
+  /** Workers AI vision model override (photo OCR). */
+  WORKERS_AI_VISION_MODEL?: string;
   /** Cloudflare R2 bucket binding (see wrangler.toml). */
   FILES: R2BucketLike;
   /** Secret: API key for the OpenAI-compatible AI provider. */
@@ -165,14 +175,38 @@ type ChatMessage = {
   >;
 };
 
+async function workersAiCompletion(
+  env: Env,
+  messages: ChatMessage[],
+  options: { json: boolean; timeoutSecs: number },
+): Promise<string> {
+  const hasImage = messages.some((m) => Array.isArray(m.content) && m.content.some((c) => c.type === "image_url"));
+  const model = hasImage
+    ? (env.WORKERS_AI_VISION_MODEL || "@cf/meta/llama-3.2-11b-vision-instruct")
+    : (env.WORKERS_AI_MODEL || "@cf/meta/llama-3.3-70b-instruct-fp8-fast");
+  const result = await env.AI!.run(model, {
+    messages,
+    max_tokens: 8192,
+    ...(options.json ? { response_format: { type: "json_object" } } : {}),
+  });
+  const content = typeof result === "string" ? result : result?.response;
+  if (typeof content !== "string" || !content.trim()) {
+    throw new Error("Workers AI 没有返回内容（可能已用完免费额度），请稍后重试。");
+  }
+  return content;
+}
+
 async function chatCompletion(
   env: Env,
   messages: ChatMessage[],
   options: { json: boolean; timeoutSecs: number },
 ): Promise<string> {
+  // External OpenAI-compatible provider wins when a key is configured
+  // (e.g. Gemini later); otherwise fall back to Workers AI free tier.
   if (!env.AI_API_KEY) {
+    if (env.AI) return workersAiCompletion(env, messages, options);
     throw new Error(
-      "AI 尚未配置：请在 Cloudflare Pages 的环境变量中以 Secret 方式设置 AI_API_KEY，并设置 AI_MODEL，然后重新部署。",
+      "AI 尚未配置：请绑定 Workers AI（binding 名 AI），或在 Cloudflare Pages 环境变量中以 Secret 方式设置 AI_API_KEY 与 AI_MODEL，然后重新部署。",
     );
   }
   const base = (env.AI_BASE_URL || "https://api.openai.com/v1").replace(/\/+$/, "");

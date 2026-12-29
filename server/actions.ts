@@ -839,7 +839,7 @@ async function googleClientId(ctx: Ctx): Promise<string | null> {
   return ctx.env.GOOGLE_CLIENT_ID?.trim() || getSetting(ctx, "googleClientId");
 }
 
-function base64UrlDecode(segment: string): Uint8Array {
+function base64UrlDecode(segment: string): Uint8Array<ArrayBuffer> {
   const b64 = segment.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(segment.length / 4) * 4, "=");
   return Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0));
 }
