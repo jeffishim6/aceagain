@@ -32,7 +32,7 @@ AI_MODEL = "openai/gpt-oss-120b"
 # Fill in your own, or set it in the Pages dashboard. Not a secret.
 WORKERS_AI_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
 WORKERS_AI_VISION_MODEL = "@cf/meta/llama-3.2-11b-vision-instruct"
-GOOGLE_CLIENT_ID = "917967367871-719a2v4g6r1g5b6tud9cbcbnfub7t6n5.apps.googleusercontent.com"
+GOOGLE_CLIENT_ID = "917967367871-719a6pdceub1qdbqdutj8r4bc03ru3c8.apps.googleusercontent.com"
 
 [ai]
 binding = "AI"
