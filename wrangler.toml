@@ -1,0 +1,41 @@
+# Cloudflare Pages configuration for ai-study-platform.
+#
+# Before the first deploy:
+#   1. Create the D1 database:  wrangler d1 create ai-study-platform-db
+#      and paste the printed database_id below (it is not a secret).
+#   2. Create the R2 bucket:    wrangler r2 bucket create ai-study-platform-files
+#   3. Apply migrations:        npm run db:migrate:remote
+#   4. Set secrets (never commit them):
+#        wrangler pages secret put AI_API_KEY
+#        wrangler pages secret put AUTH_SECRET
+#   5. Set GOOGLE_CLIENT_ID below (public identifier) or in the Pages
+#      dashboard environment variables.
+#
+# If you deploy through the Cloudflare dashboard Git integration instead of
+# wrangler, configure the same bindings/variables there (Settings ->
+# Functions -> D1/R2 bindings, Settings -> Environment variables); dashboard
+# settings take precedence for Pages Git deployments.
+
+name = "ai-study-platform"
+compatibility_date = "2025-04-01"
+compatibility_flags = ["nodejs_compat"]
+pages_build_output_dir = "dist"
+
+[vars]
+# OpenAI-compatible AI provider. Change AI_BASE_URL / AI_MODEL to use
+# another provider (the model must support vision for photo OCR).
+AI_BASE_URL = "https://api.openai.com/v1"
+AI_MODEL = "gpt-4o-mini"
+# Public Google OAuth Web Client ID, e.g. "xxxx.apps.googleusercontent.com".
+# Fill in your own, or set it in the Pages dashboard. Not a secret.
+GOOGLE_CLIENT_ID = ""
+
+[[d1_databases]]
+binding = "DB"
+database_name = "ai-study-platform-db"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+migrations_dir = "migrations"
+
+[[r2_buckets]]
+binding = "FILES"
+bucket_name = "ai-study-platform-files"

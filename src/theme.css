@@ -1,0 +1,87 @@
+@import "tailwindcss";
+@import "tailwindcss-safe-area";
+
+@theme {
+  --text-xs: 12px; --text-xs--line-height: 16px;
+  --text-sm: 14px; --text-sm--line-height: 20px;
+  --text-base: 16px; --text-base--line-height: 24px;
+  --text-lg: 18px; --text-lg--line-height: 28px;
+  --text-xl: 20px; --text-xl--line-height: 28px;
+  --text-2xl: 24px; --text-2xl--line-height: 32px;
+  --text-3xl: 30px; --text-3xl--line-height: 38px;
+}
+
+:root {
+  color-scheme: light dark;
+  --bg: #f7f7fb;
+  --surface: #ffffff;
+  --surface2: #eef0f8;
+  --text: #1e2130;
+  --dim: #6b7086;
+  --border: #e2e4ef;
+  --accent: #232946;
+  --on-accent: #ffffff;
+  --amber: #b97a12;
+  --amber-bg: #fdf3e0;
+  --coral: #c93f1d;
+  --coral-bg: #fdeee9;
+  --teal: #0e7c7b;
+  --teal-bg: #e3f2f1;
+  --radius: 14px;
+  --space-surface: var(--surface);
+  --space-surface-alt: var(--surface2);
+  --space-muted: var(--dim);
+  --space-border: var(--border);
+  --space-accent: var(--accent);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #12141f;
+    --surface: #1b1e2e;
+    --surface2: #23273d;
+    --text: #eceef7;
+    --dim: #9aa0b8;
+    --border: #2e3350;
+    --accent: #aab4ff;
+    --on-accent: #171a2c;
+    --amber: #f2c063;
+    --amber-bg: #3a2f18;
+    --coral: #ff9a7d;
+    --coral-bg: #40231b;
+    --teal: #4fd1c5;
+    --teal-bg: #173a39;
+  }
+}
+
+body { font-family: system-ui, "PingFang SC", "Microsoft YaHei", sans-serif; }
+.font-serif-cn { font-family: "Noto Serif SC", "Songti SC", "SimSun", serif; }
+
+@layer base {
+  button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) {
+    min-height: 2.25rem;
+  }
+}
+
+.card-flip { perspective: 1200px; }
+.card-flip-inner { transition: transform .45s cubic-bezier(.2,.7,.3,1); transform-style: preserve-3d; position: relative; }
+.card-flip.flipped .card-flip-inner { transform: rotateY(180deg); }
+.card-face { backface-visibility: hidden; -webkit-backface-visibility: hidden; position: absolute; inset: 0; }
+.card-back { transform: rotateY(180deg); }
+@media (prefers-reduced-motion: reduce) { .card-flip-inner { transition: none; } }
+
+/* Keyboard reachability + gentle interaction feedback */
+:focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+button { cursor: pointer; transition: opacity .15s ease, background-color .15s ease, transform .1s ease; }
+button:not(:disabled):active { transform: scale(.98); }
+button:disabled { cursor: not-allowed; }
+input, textarea, select { color: var(--text); }
+input::placeholder, textarea::placeholder { color: var(--dim); opacity: .8; }
+@media (prefers-reduced-motion: reduce) {
+  button { transition: none; }
+  button:not(:disabled):active { transform: none; }
+}
