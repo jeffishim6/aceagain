@@ -26,8 +26,8 @@ pages_build_output_dir = "dist"
 [vars]
 # OpenAI-compatible AI provider. Change AI_BASE_URL / AI_MODEL to use
 # another provider (the model must support vision for photo OCR).
-AI_BASE_URL = "https://api.openai.com/v1"
-AI_MODEL = "gpt-4o-mini"
+AI_BASE_URL = "https://api.groq.com/openai/v1"
+AI_MODEL = "openai/gpt-oss-120b"
 # Public Google OAuth Web Client ID, e.g. "xxxx.apps.googleusercontent.com".
 # Fill in your own, or set it in the Pages dashboard. Not a secret.
 WORKERS_AI_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
