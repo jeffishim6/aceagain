@@ -3,13 +3,14 @@
 # Before the first deploy:
 #   1. Create the D1 database:  wrangler d1 create ai-study-platform-db
 #      and paste the printed database_id below (it is not a secret).
-#   2. (Optional, later) Enable R2 in the Dashboard and create the bucket:
-#        wrangler r2 bucket create ai-study-platform-files
-#      then uncomment the [[r2_buckets]] block at the bottom.
+#   2. File storage is Backblaze B2 (private bucket, S3-compatible API).
+#      Set the two B2 secrets below; bucket/endpoint/region are [vars].
 #   3. Apply migrations:        npm run db:migrate:remote
 #   4. Set secrets (never commit them):
 #        wrangler pages secret put AI_API_KEY
 #        wrangler pages secret put AUTH_SECRET
+#        wrangler pages secret put B2_KEY_ID
+#        wrangler pages secret put B2_APPLICATION_KEY
 #   5. Set GOOGLE_CLIENT_ID below (public identifier) or in the Pages
 #      dashboard environment variables.
 #
@@ -33,6 +34,11 @@ AI_MODEL = "openai/gpt-oss-120b"
 WORKERS_AI_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
 WORKERS_AI_VISION_MODEL = "@cf/meta/llama-3.2-11b-vision-instruct"
 GOOGLE_CLIENT_ID = "917967367871-719a6pdceub1qdbqdutj8r4bc03ru3c8.apps.googleusercontent.com"
+# Backblaze B2 file storage (private bucket). These three are not secrets;
+# the application key pair goes in Secrets as B2_KEY_ID / B2_APPLICATION_KEY.
+B2_BUCKET = "studybuddy-files"
+B2_ENDPOINT = "s3.us-west-004.backblazeb2.com"
+B2_REGION = "us-west-004"
 
 [ai]
 binding = "AI"
@@ -43,11 +49,10 @@ database_name = "ai-study-platform-db"
 database_id = "0fa1222e-c145-4c39-9b15-ae561205abb2"
 migrations_dir = "migrations"
 
-# R2 is intentionally not bound yet: enabling R2 requires adding a payment
-# method in the Cloudflare Dashboard. File uploads are unavailable until
-# then (the app returns a friendly Chinese error); paste-text, AI generation,
-# cards and practice work without it. To enable later: activate R2 in the
-# Dashboard, create bucket "ai-study-platform-files", then uncomment:
+# R2 is not used (enabling it requires a payment method); files live in
+# Backblaze B2 instead. Without the B2 secrets the app still works:
+# extracted text is saved and only the original file copy is skipped.
+# An R2 binding would also work as a fallback if ever bound:
 # [[r2_buckets]]
 # binding = "FILES"
 # bucket_name = "ai-study-platform-files"

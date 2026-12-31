@@ -2,7 +2,7 @@
  *
  * Routes:
  *   POST /api/actions   { action: string, args: object } -> action result
- *   GET  /api/files/*   signed R2 file download (PDF / photo / audio)
+ *   GET  /api/files/*   signed file download (B2/R2) (PDF / photo / audio)
  *   GET  /api/health    configuration checklist (booleans only, no secrets)
  *   GET  /api/whoami    this browser's viewer id (for OWNER_VIEWER_ID)
  *
@@ -13,7 +13,8 @@
  */
 import { Actions } from "./actions";
 import {
-  createCtx, verifyFileSignature, type ActionDef, type Env, type Viewer,
+  createCtx, filesProvider, getBlob, verifyFileSignature,
+  type ActionDef, type Env, type Viewer,
 } from "./runtime";
 
 const VIEWER_COOKIE = "viewer_id";
@@ -60,7 +61,8 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
       return jsonResponse({
         ok: true,
         databaseBound: !!env.DB,
-        filesBound: !!env.FILES,
+        filesBound: filesProvider(env) !== "none",
+        filesProvider: filesProvider(env),
         googleConfigured: !!env.GOOGLE_CLIENT_ID,
         aiConfigured: !!env.AI_API_KEY || !!env.AI,
         aiProvider: env.AI_API_KEY ? "external" : env.AI ? "workers-ai" : "none",
@@ -74,8 +76,8 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
     }
 
     if (url.pathname.startsWith("/api/files/") && request.method === "GET") {
-      if (!env.FILES) {
-        return jsonResponse({ error: "文件服务暂未开通：本站尚未启用文件存储（R2）。" }, 503, setCookie);
+      if (filesProvider(env) === "none") {
+        return jsonResponse({ error: "文件服务暂未开通：本站尚未配置文件存储。" }, 503, setCookie);
       }
       const key = url.pathname.slice("/api/files/".length).split("/").map(decodeURIComponent).join("/");
       const ok = await verifyFileSignature(env, key, url.searchParams.get("exp"), url.searchParams.get("sig"), url.hostname);
@@ -89,18 +91,16 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
 
       const rangeHeader = request.headers.get("range");
       const rangeMatch = rangeHeader?.match(/^bytes=(\d+)-(\d*)$/);
-      const object = await env.FILES.get(key, rangeMatch
+      const object = await getBlob(env, key, rangeMatch
         ? {
-            range: {
-              offset: Number(rangeMatch[1]),
-              ...(rangeMatch[2] ? { length: Number(rangeMatch[2]) - Number(rangeMatch[1]) + 1 } : {}),
-            },
+            offset: Number(rangeMatch[1]),
+            ...(rangeMatch[2] ? { length: Number(rangeMatch[2]) - Number(rangeMatch[1]) + 1 } : {}),
           }
         : undefined);
       if (!object) return jsonResponse({ error: "文件不存在。" }, 404, setCookie);
 
       const headers = new Headers({
-        "content-type": object.httpMetadata?.contentType ?? "application/octet-stream",
+        "content-type": object.contentType,
         "cache-control": "private, max-age=3600",
         "accept-ranges": "bytes",
         "content-disposition": "inline",
@@ -109,7 +109,7 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
       if (rangeMatch) {
         const start = Number(rangeMatch[1]);
         const end = rangeMatch[2] ? Number(rangeMatch[2]) : start + object.size - 1;
-        headers.set("content-range", `bytes ${start}-${end}/${start + object.size}`);
+        headers.set("content-range", object.contentRange ?? `bytes ${start}-${end}/${start + object.size}`);
         headers.set("content-length", String(object.size));
         return new Response(object.body, { status: 206, headers });
       }

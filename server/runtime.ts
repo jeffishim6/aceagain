@@ -6,8 +6,11 @@
  * (apart from its import line) inside Pages Functions / Workers:
  *
  *   ctx.db()          -> Drizzle ORM over Cloudflare D1 (binding: DB)
- *   ctx.blobs         -> Cloudflare R2 bucket (binding: FILES), served back
- *                        through short-lived signed /api/files/* URLs
+ *   ctx.blobs         -> Backblaze B2 private bucket (S3-compatible API,
+ *                        keys in B2_KEY_ID / B2_APPLICATION_KEY secrets),
+ *                        or a Cloudflare R2 binding (FILES) if bound.
+ *                        Served back through short-lived signed
+ *                        /api/files/* URLs; the bucket stays private.
  *   ctx.inference     -> any OpenAI-compatible chat API, configured purely
  *                        through environment variables (AI_API_KEY secret,
  *                        AI_BASE_URL, AI_MODEL). No key is ever in code.
@@ -46,9 +49,20 @@ export interface Env {
   WORKERS_AI_MODEL?: string;
   /** Workers AI vision model override (photo OCR). */
   WORKERS_AI_VISION_MODEL?: string;
-  /** Cloudflare R2 bucket binding (see wrangler.toml). Optional: R2 may
-   *  not be enabled yet, in which case file uploads are unavailable. */
+  /** Cloudflare R2 bucket binding (see wrangler.toml). Optional fallback:
+   *  B2 below is the primary file store. */
   FILES?: R2BucketLike;
+  /** Secret: Backblaze B2 application key ID. */
+  B2_KEY_ID?: string;
+  /** Secret: Backblaze B2 application key. Never commit it. */
+  B2_APPLICATION_KEY?: string;
+  /** B2 bucket name (not a secret). Default "studybuddy-files". */
+  B2_BUCKET?: string;
+  /** B2 S3 endpoint host (not a secret).
+   *  Default "s3.us-west-004.backblazeb2.com". */
+  B2_ENDPOINT?: string;
+  /** B2 region for SigV4 signing. Default "us-west-004". */
+  B2_REGION?: string;
   /** Secret: API key for the OpenAI-compatible AI provider. */
   AI_API_KEY?: string;
   /** e.g. https://api.openai.com/v1 (default) or another compatible base URL. */
@@ -83,7 +97,10 @@ export interface Ctx {
   // The Drizzle D1 database; actions.ts calls it as ctx.db<typeof schema>().
   db<T extends Record<string, unknown> = Record<string, never>>(): DrizzleD1Database<T>;
   blobs: {
-    put(key: string, bytes: Uint8Array, options?: { contentType?: string }): Promise<void>;
+    /** Stores the file; resolves false (without throwing) when no file
+     *  storage is configured, so callers keep extracted text and skip
+     *  recording a blob key instead of crashing. */
+    put(key: string, bytes: Uint8Array, options?: { contentType?: string }): Promise<boolean>;
     getUrl(key: string): Promise<string>;
     delete(key: string): Promise<void>;
   };
@@ -150,6 +167,172 @@ export async function verifyFileSignature(
   let diff = 0;
   for (let i = 0; i < expected.length; i++) diff |= expected.charCodeAt(i) ^ sig.charCodeAt(i);
   return diff === 0;
+}
+
+/* ---------------- file storage: Backblaze B2 (S3 API) ----------------
+ *
+ * Hand-written AWS Signature Version 4 signing with Web Crypto, so no
+ * extra dependency is needed in the Worker. The bucket is private:
+ * objects are only reachable through the signed /api/files/* route,
+ * which verifies our own signature first, then fetches from B2 with
+ * the application key. Keys come from secrets (B2_KEY_ID /
+ * B2_APPLICATION_KEY); bucket/endpoint/region are plain vars.
+ */
+
+export interface BlobObject {
+  body: ReadableStream;
+  /** Bytes in this response body (the range length for range requests). */
+  size: number;
+  contentType: string;
+  /** Upstream Content-Range header for range responses, if any. */
+  contentRange?: string;
+}
+
+interface B2Config {
+  keyId: string;
+  applicationKey: string;
+  bucket: string;
+  endpoint: string;
+  region: string;
+}
+
+function b2Config(env: Env): B2Config | null {
+  if (!env.B2_KEY_ID || !env.B2_APPLICATION_KEY) return null;
+  return {
+    keyId: env.B2_KEY_ID,
+    applicationKey: env.B2_APPLICATION_KEY,
+    bucket: env.B2_BUCKET || "studybuddy-files",
+    endpoint: (env.B2_ENDPOINT || "s3.us-west-004.backblazeb2.com").replace(/^https?:\/\//, "").replace(/\/+$/, ""),
+    region: env.B2_REGION || "us-west-004",
+  };
+}
+
+/** Which file store is active, for /api/health (no secret values). */
+export function filesProvider(env: Env): "b2-configured" | "r2" | "none" {
+  if (b2Config(env)) return "b2-configured";
+  if (env.FILES) return "r2";
+  return "none";
+}
+
+async function sha256Hex(data: Uint8Array | string): Promise<string> {
+  const bytes = typeof data === "string" ? new TextEncoder().encode(data) : data;
+  return hex(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes as BufferSource)));
+}
+
+async function hmacBytes(key: Uint8Array | string, message: string): Promise<Uint8Array> {
+  const keyBytes = typeof key === "string" ? new TextEncoder().encode(key) : key;
+  const cryptoKey = await crypto.subtle.importKey(
+    "raw", keyBytes as BufferSource, { name: "HMAC", hash: "SHA-256" }, false, ["sign"],
+  );
+  return new Uint8Array(await crypto.subtle.sign("HMAC", cryptoKey, new TextEncoder().encode(message)));
+}
+
+/** RFC 3986 encoding as SigV4 requires (encodeURIComponent leaves !'()*). */
+function sigV4Encode(value: string): string {
+  return encodeURIComponent(value).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+}
+
+async function b2Request(
+  cfg: B2Config,
+  method: "PUT" | "GET" | "DELETE",
+  key: string,
+  options: { body?: Uint8Array; contentType?: string; range?: string } = {},
+): Promise<Response> {
+  const host = `${cfg.bucket}.${cfg.endpoint}`;
+  const canonicalUri = `/${key.split("/").map(sigV4Encode).join("/")}`;
+  const now = new Date();
+  const amzDate = now.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+  const dateStamp = amzDate.slice(0, 8);
+  const payloadHash = await sha256Hex(options.body ?? new Uint8Array(0));
+
+  const headers: Record<string, string> = {
+    host,
+    "x-amz-content-sha256": payloadHash,
+    "x-amz-date": amzDate,
+  };
+  if (options.contentType) headers["content-type"] = options.contentType;
+  const signedHeaderNames = Object.keys(headers).sort();
+  const canonicalHeaders = signedHeaderNames.map((n) => `${n}:${(headers[n] ?? "").trim()}\n`).join("");
+  const signedHeaders = signedHeaderNames.join(";");
+  const canonicalRequest = [
+    method, canonicalUri, "", canonicalHeaders, signedHeaders, payloadHash,
+  ].join("\n");
+  const scope = `${dateStamp}/${cfg.region}/s3/aws4_request`;
+  const stringToSign = ["AWS4-HMAC-SHA256", amzDate, scope, await sha256Hex(canonicalRequest)].join("\n");
+  let signingKey = await hmacBytes(`AWS4${cfg.applicationKey}`, dateStamp);
+  signingKey = await hmacBytes(signingKey, cfg.region);
+  signingKey = await hmacBytes(signingKey, "s3");
+  signingKey = await hmacBytes(signingKey, "aws4_request");
+  const signature = hex(await hmacBytes(signingKey, stringToSign));
+
+  const fetchHeaders: Record<string, string> = {
+    ...headers,
+    authorization:
+      `AWS4-HMAC-SHA256 Credential=${cfg.keyId}/${scope}, SignedHeaders=${signedHeaders}, Signature=${signature}`,
+  };
+  // Host is set by fetch from the URL; sending it explicitly is rejected
+  // in some runtimes, and the signed value matches either way.
+  delete fetchHeaders.host;
+  if (options.range) fetchHeaders.range = options.range;
+  if (options.body) fetchHeaders["content-length"] = String(options.body.length);
+
+  return fetch(`https://${host}${canonicalUri}`, {
+    method,
+    headers: fetchHeaders,
+    body: options.body as BodyInit | undefined,
+  });
+}
+
+async function b2Put(cfg: B2Config, key: string, bytes: Uint8Array, contentType: string): Promise<void> {
+  const res = await b2Request(cfg, "PUT", key, { body: bytes, contentType });
+  if (!res.ok) {
+    const detail = (await res.text().catch(() => "")).slice(0, 200);
+    throw new Error(`文件保存失败（存储服务 HTTP ${res.status}）。提取的文字不受影响，请稍后重试上传。${detail ? `服务返回：${detail}` : ""}`);
+  }
+}
+
+async function b2Get(cfg: B2Config, key: string, range?: string): Promise<BlobObject | null> {
+  const res = await b2Request(cfg, "GET", key, { range });
+  if (res.status === 404) return null;
+  if (!res.ok || !res.body) {
+    throw new Error(`文件读取失败（存储服务 HTTP ${res.status}），请稍后重试。`);
+  }
+  return {
+    body: res.body,
+    size: Number(res.headers.get("content-length") ?? 0),
+    contentType: res.headers.get("content-type") ?? "application/octet-stream",
+    contentRange: res.headers.get("content-range") ?? undefined,
+  };
+}
+
+async function b2Delete(cfg: B2Config, key: string): Promise<void> {
+  const res = await b2Request(cfg, "DELETE", key);
+  if (!res.ok && res.status !== 404) {
+    throw new Error(`文件删除失败（存储服务 HTTP ${res.status}）。`);
+  }
+}
+
+/** Fetch a stored file for the signed /api/files/* route. */
+export async function getBlob(
+  env: Env, key: string, range?: { offset: number; length?: number },
+): Promise<BlobObject | null> {
+  const cfg = b2Config(env);
+  if (cfg) {
+    const rangeHeader = range
+      ? `bytes=${range.offset}-${range.length ? range.offset + range.length - 1 : ""}`
+      : undefined;
+    return b2Get(cfg, key, rangeHeader);
+  }
+  if (env.FILES) {
+    const object = await env.FILES.get(key, range ? { range } : undefined);
+    if (!object) return null;
+    return {
+      body: object.body,
+      size: object.size,
+      contentType: object.httpMetadata?.contentType ?? "application/octet-stream",
+    };
+  }
+  return null;
 }
 
 /* ---------------- AI inference (OpenAI-compatible) ---------------- */
@@ -316,17 +499,26 @@ export function createCtx(env: Env, origin: string, viewer: Viewer, uiLanguage: 
     db: (() => db) as Ctx["db"],
     blobs: {
       async put(key, bytes, options) {
-        if (!env.FILES) {
-          throw new Error("文件上传暂未开通：本站尚未启用文件存储（R2），请先粘贴文字内容，或等站长开通后再上传 PDF/照片/音频。");
+        const contentType = options?.contentType ?? "application/octet-stream";
+        const cfg = b2Config(env);
+        if (cfg) {
+          await b2Put(cfg, key, bytes, contentType);
+          return true;
         }
-        await env.FILES.put(key, bytes, {
-          httpMetadata: { contentType: options?.contentType ?? "application/octet-stream" },
-        });
+        if (env.FILES) {
+          await env.FILES.put(key, bytes, { httpMetadata: { contentType } });
+          return true;
+        }
+        // No file storage configured yet: degrade gracefully. Extracted
+        // text is already saved by the caller; the original file simply
+        // is not kept, and no blob key should be recorded.
+        return false;
       },
       getUrl: (key) => signedFileUrl(env, origin, key),
       async delete(key) {
-        if (!env.FILES) return;
-        await env.FILES.delete(key);
+        const cfg = b2Config(env);
+        if (cfg) await b2Delete(cfg, key);
+        if (env.FILES) await env.FILES.delete(key);
       },
     },
     inference: {

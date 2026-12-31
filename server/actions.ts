@@ -885,9 +885,10 @@ async function importShareContent(ctx: Ctx, share: ShareRow, target: ProfileRow)
         if (res.ok) {
           const bytes = new Uint8Array(await res.arrayBuffer());
           const key = `listening/${copy.id}/shared-${(l.audioName ?? "audio").replace(/[^\w.\-]+/g, "_")}`;
-          await ctx.blobs.put(key, bytes, { contentType: l.audioMime ?? "audio/mpeg" });
-          await db.update(schema.listeningMaterials).set({ audioBlobKey: key })
-            .where(eq(schema.listeningMaterials.id, copy.id));
+          if (await ctx.blobs.put(key, bytes, { contentType: l.audioMime ?? "audio/mpeg" })) {
+            await db.update(schema.listeningMaterials).set({ audioBlobKey: key })
+              .where(eq(schema.listeningMaterials.id, copy.id));
+          }
         }
       } catch { /* audio copy is best-effort; transcript practice still works */ }
     }
@@ -1342,8 +1343,9 @@ if (!row) throw new Error("保存资料失败，请重试。");
 if (file) {
 const bytes = Uint8Array.from(atob(file.dataBase64), (ch) => ch.charCodeAt(0));
 const key = `materials/${row.id}/${file.name.replace(/[^\w.\-]+/g, "_")}`;
-await ctx.blobs.put(key, bytes, { contentType: file.mimeType});
+if (await ctx.blobs.put(key, bytes, { contentType: file.mimeType})) {
 await db.update(schema.materials).set({ fileBlobKey: key}).where(eq(schema.materials.id, row.id));
+}
 }
 ctx.invalidateQueries();
 return { id: row.id, transcribed};
@@ -1674,12 +1676,13 @@ async handler(ctx, args) {
     if (!row) throw new Error("保存资料失败，请重试。");
     material = row;
     if (file) {
-      // Best-effort blob copy: text is already extracted, and R2 may be off.
+      // Best-effort blob copy: text is already extracted, storage may be off.
       try {
         const bytes = Uint8Array.from(atob(file.dataBase64), (ch) => ch.charCodeAt(0));
         const key = `materials/${row.id}/${file.name.replace(/[^\w.\-]+/g, "_")}`;
-        await ctx.blobs.put(key, bytes, { contentType: file.mimeType });
-        await db.update(schema.materials).set({ fileBlobKey: key }).where(eq(schema.materials.id, row.id));
+        if (await ctx.blobs.put(key, bytes, { contentType: file.mimeType })) {
+          await db.update(schema.materials).set({ fileBlobKey: key }).where(eq(schema.materials.id, row.id));
+        }
       } catch { /* extracted text is saved; original file copy is optional */ }
     }
   }
@@ -2281,8 +2284,9 @@ audioMime: args.audio.mimeType, audioName: args.audio.name,
 if (!row) throw new Error("保存听力失败，请重试。");
 const bytes = Uint8Array.from(atob(args.audio.dataBase64), (ch) => ch.charCodeAt(0));
 const key = `listening/${row.id}/${args.audio.name.replace(/[^\w.\-]+/g, "_")}`;
-await ctx.blobs.put(key, bytes, { contentType: args.audio.mimeType });
+if (await ctx.blobs.put(key, bytes, { contentType: args.audio.mimeType })) {
 await db.update(schema.listeningMaterials).set({ audioBlobKey: key }).where(eq(schema.listeningMaterials.id, row.id));
+}
 ctx.invalidateQueries();
 return { listeningId: row.id, hasQuestions: setId !== null };
 },
@@ -2528,8 +2532,9 @@ if (!row) throw new Error("保存口语记录失败，请重试。");
 if (args.saveAudio && args.audio) {
 const bytes = Uint8Array.from(atob(args.audio.dataBase64), (ch) => ch.charCodeAt(0));
 const key = `speaking/${row.id}/${args.audio.name.replace(/[^\w.\-]+/g, "_")}`;
-await ctx.blobs.put(key, bytes, { contentType: args.audio.mimeType });
+if (await ctx.blobs.put(key, bytes, { contentType: args.audio.mimeType })) {
 await db.update(schema.speakingAttempts).set({ audioBlobKey: key }).where(eq(schema.speakingAttempts.id, row.id));
+}
 }
 ctx.invalidateQueries();
 return { id: row.id, wpm, fillerCount, scoreLabel, feedback };
@@ -3968,10 +3973,11 @@ async handler(ctx, args) {
           const bytes = new Uint8Array(await res.arrayBuffer());
           if (bytes.length > 0 && bytes.length < 2_000_000) {
             const key = `profiles/${profile.id}/google-avatar`;
-            await ctx.blobs.put(key, bytes, { contentType });
-            await db.update(schema.profiles).set({ googleAvatarBlobKey: key })
-              .where(eq(schema.profiles.id, profile.id));
-            profile = { ...profile, googleAvatarBlobKey: key };
+            if (await ctx.blobs.put(key, bytes, { contentType })) {
+              await db.update(schema.profiles).set({ googleAvatarBlobKey: key })
+                .where(eq(schema.profiles.id, profile.id));
+              profile = { ...profile, googleAvatarBlobKey: key };
+            }
           }
         }
       }

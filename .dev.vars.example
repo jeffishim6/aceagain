@@ -1,6 +1,6 @@
 # Copy to .dev.vars for local `wrangler pages dev` (never commit .dev.vars).
 # Production values go in Cloudflare Pages -> Settings -> Environment
-# variables; AI_API_KEY and AUTH_SECRET must be added as Secrets there.
+# variables; AI_API_KEY, AUTH_SECRET and the B2 keys must be added as Secrets there.
 
 AI_API_KEY=sk-your-own-key-here
 AI_BASE_URL=https://api.openai.com/v1
@@ -11,3 +11,12 @@ AUTH_SECRET=replace-with-a-long-random-string
 
 # Public Google OAuth Web Client ID (not a secret).
 GOOGLE_CLIENT_ID=xxxx.apps.googleusercontent.com
+
+# Backblaze B2 file storage (private bucket studybuddy-files).
+# Production: add both as Secrets in Cloudflare Pages; never commit real values.
+B2_KEY_ID=
+B2_APPLICATION_KEY=
+# Non-secret B2 settings (already in wrangler.toml [vars] for production).
+B2_BUCKET=studybuddy-files
+B2_ENDPOINT=s3.us-west-004.backblazeb2.com
+B2_REGION=us-west-004
