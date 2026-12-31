@@ -349,7 +349,6 @@ function CategoryPicker({ idPrefix, category, setCategory, subcategory, setSubca
 function Home({ data, loading, error, onRetry, go }: {
   data?: Dashboard; loading: boolean; error: string | null; onRetry: () => void; go: (v: View) => void;
 }) {
-  const [showUpload, setShowUpload] = useState(false);
   const [showTopic, setShowTopic] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
   const [subjectFilter, setSubjectFilter] = useState("全部");
@@ -386,7 +385,7 @@ function Home({ data, loading, error, onRetry, go }: {
 
   return (
     <div className="pt-6">
-      <div className="anim-pop overflow-hidden rounded-[var(--radius)] bg-gradient-to-br from-[#232946] via-[#0e7c7b] to-[#14b8a6] px-5 py-5 text-white shadow-md">
+      <div className="anim-pop mb-7 overflow-hidden rounded-[var(--radius)] bg-gradient-to-br sm:mb-8 from-[#232946] via-[#0e7c7b] to-[#14b8a6] px-5 py-5 text-white shadow-md">
         <div className="flex items-center gap-3">
           <Logo size={52} onDark />
           <p className="font-serif-cn text-3xl font-bold tracking-tight" data-no-translate>StudyBuddy</p>
@@ -394,13 +393,12 @@ function Home({ data, loading, error, onRetry, go }: {
         <p className="mt-1 text-sm font-medium text-white/90">AI 智能学习与考试复习平台</p>
         <p className="mt-2 max-w-md text-sm leading-relaxed text-white/85">上传资料或输入主题，AI 生成复习指南、记忆卡片与练习题，陪你把考试复习到位。</p>
       </div>
-      <h1 className="font-serif-cn mt-1 text-3xl font-bold leading-tight">今天复习什么？</h1>
+      <h1 className="font-serif-cn text-3xl font-bold leading-tight">今天复习什么？</h1>
 
       {data.materials.length === 0 ? (
         <div className="mt-6">
           <ExamGoalCard data={data} />
-          <div className="mt-4"><TopicPanel onCreated={(id) => go({ name: "material", id })} /></div>
-          <div className="mt-4"><UploadPanel onCreated={(id) => go({ name: "material", id })} /></div>
+          <div className="mt-4"><StartPanel materials={[]} go={go} /></div>
           <div className="mt-6 grid grid-cols-3 gap-3 text-center text-xs text-[var(--dim)]">
             {[{ Icon: Sparkles, t: "生成复习指南" }, { Icon: Layers, t: "间隔重复卡片" }, { Icon: Target, t: "练习与模拟考" }].map(({ Icon, t }) => (
               <div key={t} className="rounded-[var(--radius)] bg-[var(--surface)] p-3">
@@ -411,8 +409,8 @@ function Home({ data, loading, error, onRetry, go }: {
         </div>
       ) : (
         <>
-          <TodayPlan data={data} go={go} />
-          <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
+          <div className="mt-6"><TodayPlan data={data} go={go} /></div>
+          <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3">
             <button type="button" onClick={() => go({ name: "audio", tab: "listening" })} className="rounded-[var(--radius)] bg-[var(--surface)] p-4 text-left">
               <Headphones className="h-6 w-6 text-[var(--teal)]" aria-hidden />
               <span className="mt-2 block font-bold">真实听力练习</span>
@@ -484,19 +482,12 @@ function Home({ data, loading, error, onRetry, go }: {
 
           <div className="mt-8 flex items-center justify-between">
             <h2 className="font-serif-cn text-xl font-bold">{categoryFilter === "all" ? "我的资料" : `${categoryLabel(categoryFilter)}资料`}</h2>
-            <span className="flex gap-2">
-              <button type="button" onClick={() => setShowTopic((s) => !s)} aria-expanded={showTopic}
-                className="inline-flex items-center gap-1 rounded-full bg-[var(--teal)] px-4 py-2 text-sm font-semibold text-white">
-                <Sparkles className="h-4 w-4" aria-hidden />按主题生成
-              </button>
-              <button type="button" onClick={() => setShowUpload((s) => !s)} aria-expanded={showUpload}
-                className="inline-flex items-center gap-1 rounded-full bg-[var(--accent)] px-4 py-2 text-sm font-semibold text-[var(--on-accent)]">
-                <Plus className="h-4 w-4" aria-hidden />添加资料
-              </button>
-            </span>
+            <button type="button" onClick={() => setShowTopic((s) => !s)} aria-expanded={showTopic}
+              className="inline-flex items-center gap-1 rounded-full bg-[var(--teal)] px-4 py-2 text-sm font-semibold text-white">
+              <Sparkles className="h-4 w-4" aria-hidden />开始复习
+            </button>
           </div>
-          {showTopic && <div className="mt-4"><TopicPanel initialCategory={categoryFilter === "all" ? "school" : (categoryFilter as CategoryKey)} onCreated={(id) => go({ name: "material", id })} /></div>}
-          {showUpload && <div className="mt-4"><UploadPanel key={categoryFilter} initialCategory={categoryFilter === "all" ? "school" : (categoryFilter as CategoryKey)} onCreated={(id) => go({ name: "material", id })} /></div>}
+          {showTopic && <div className="mt-4"><StartPanel materials={data.materials} go={go} initialCategory={categoryFilter === "all" ? "school" : (categoryFilter as CategoryKey)} /></div>}
 
           <div className="relative mt-4">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--dim)]" aria-hidden />
@@ -857,7 +848,67 @@ const STAGE_LABEL: Record<Exclude<UploadStage, "idle" | "error">, string> = {
 };
 
 
-function TopicPanel({ onCreated, initialCategory = "school" }: { onCreated: (id: number) => void; initialCategory?: CategoryKey }) {
+
+/** Unified start flow: material is optional. Pick an existing material,
+ * type a topic (AI generates the material), or upload — same entry. */
+function StartPanel({ materials, go, initialCategory = "school" }: {
+  materials: MaterialItem[]; go: (v: View) => void; initialCategory?: CategoryKey;
+}) {
+  const [mode, setMode] = useState<"topic" | "upload" | "existing">(materials.length ? "existing" : "topic");
+  const [selectedId, setSelectedId] = useState<number | null>(materials[0]?.id ?? null);
+  const modes = [
+    ...(materials.length ? [{ key: "existing" as const, label: "选已有资料" }] : []),
+    { key: "topic" as const, label: "输入主题" },
+    { key: "upload" as const, label: "上传资料" },
+  ];
+  return (
+    <section aria-label="开始复习" className="rounded-[var(--radius)] bg-[var(--surface)] p-5">
+      <h2 className="font-serif-cn flex items-center gap-2 text-lg font-bold">
+        <Sparkles className="h-5 w-5 text-[var(--teal)]" aria-hidden />开始复习
+      </h2>
+      <p className="mt-1 text-sm text-[var(--dim)]">选一份已有资料，或不选资料直接输入主题，都能生成复习指南、卡片与练习。</p>
+      <div className="mt-4 grid grid-cols-3 gap-1 rounded-full bg-[var(--surface2)] p-1" role="tablist" aria-label="开始方式">
+        {modes.map((m) => (
+          <button key={m.key} type="button" role="tab" aria-selected={mode === m.key} onClick={() => setMode(m.key)}
+            className={`rounded-full px-2 py-2 text-sm ${mode === m.key ? "bg-[var(--surface)] font-semibold shadow-sm" : "text-[var(--dim)]"}`}>
+            {m.label}
+          </button>
+        ))}
+      </div>
+      <div className="mt-4">
+        {mode === "existing" && (
+          <div className="space-y-3">
+            <label htmlFor="start-material" className="text-sm font-medium">选择资料（共 {materials.length} 份）</label>
+            <select id="start-material" value={selectedId ?? ""} onChange={(e) => setSelectedId(Number(e.target.value))}
+              className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5">
+              {materials.map((m) => (
+                <option key={m.id} value={m.id}>{categoryLabel(m.category)} · {m.subcategory || m.subject} · {m.title}</option>
+              ))}
+            </select>
+            <div className="grid grid-cols-2 gap-3">
+              <button type="button" disabled={!selectedId}
+                onClick={() => selectedId && go({ name: "material", id: selectedId, tab: "guide" })}
+                className="rounded-full bg-[var(--accent)] py-3 font-semibold text-[var(--on-accent)] disabled:opacity-50">看复习指南</button>
+              <button type="button" disabled={!selectedId}
+                onClick={() => selectedId && go({ name: "material", id: selectedId, tab: "practice" })}
+                className="rounded-full bg-[var(--surface2)] py-3 font-semibold disabled:opacity-50">做练习 / 模拟考</button>
+            </div>
+          </div>
+        )}
+        {mode === "topic" && (
+          <TopicPanel embedded initialCategory={initialCategory}
+            onCreated={(id) => go({ name: "material", id })} />
+        )}
+        {mode === "upload" && (
+          <UploadPanel embedded initialCategory={initialCategory}
+            onCreated={(id) => go({ name: "material", id })} />
+        )}
+      </div>
+    </section>
+  );
+}
+
+function TopicPanel({ onCreated, initialCategory = "school", embedded = false }: { onCreated: (id: number) => void; initialCategory?: CategoryKey; embedded?: boolean }) {
   const qc = useQueryClient();
   const [category, setCategory] = useState<CategoryKey>(initialCategory);
   const [subcategory, setSubcategory] = useState("");
@@ -874,11 +925,13 @@ function TopicPanel({ onCreated, initialCategory = "school" }: { onCreated: (id:
     onError: (e) => setError(errMsg(e)),
   });
   return (
-    <section aria-label="按主题生成复习" className="rounded-[var(--radius)] bg-[var(--surface)] p-5">
+    <section aria-label="按主题生成复习" className={embedded ? "" : "rounded-[var(--radius)] bg-[var(--surface)] p-5"}>
+      {!embedded && (<>
       <h2 className="font-serif-cn flex items-center gap-2 text-lg font-bold">
         <Sparkles className="h-5 w-5 text-[var(--teal)]" aria-hidden />按主题生成复习
       </h2>
       <p className="mt-1 text-sm text-[var(--dim)]">不用先有资料：选考试、填主题，AI 按大纲生成知识要点、复习指南、记忆卡片和练习题。</p>
+      </>)}
       <form className="mt-4 space-y-3" onSubmit={(e) => { e.preventDefault(); setError(""); submit.mutate(); }}>
         <div>
           <span className="text-sm font-medium">考试 / 学习类别</span>
@@ -933,7 +986,7 @@ function TopicPanel({ onCreated, initialCategory = "school" }: { onCreated: (id:
   );
 }
 
-function UploadPanel({ onCreated, initialCategory = "school" }: { onCreated: (id: number) => void; initialCategory?: CategoryKey }) {
+function UploadPanel({ onCreated, initialCategory = "school", embedded = false }: { onCreated: (id: number) => void; initialCategory?: CategoryKey; embedded?: boolean }) {
   const qc = useQueryClient();
   const [title, setTitle] = useState("");
   const [category, setCategory] = useState<CategoryKey>(initialCategory);
@@ -1014,7 +1067,7 @@ function UploadPanel({ onCreated, initialCategory = "school" }: { onCreated: (id
   const stageIdx = stage === "idle" ? -1 : stage === "error" ? -1 : stageOrder.indexOf(stage);
 
   return (
-    <section aria-label="添加学习资料" className="rounded-[var(--radius)] bg-[var(--surface)] p-5">
+    <section aria-label="添加学习资料" className={embedded ? "" : "rounded-[var(--radius)] bg-[var(--surface)] p-5"}>
       <h2 className="font-serif-cn flex items-center gap-2 text-xl font-bold">
         <Upload className="h-5 w-5 text-[var(--teal)]" aria-hidden />添加学习资料
       </h2>
