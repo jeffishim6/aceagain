@@ -8,6 +8,28 @@
 export type UiLang = "zh-CN" | "en";
 
 export const EN: Record<string, string> = {
+  // composite-label terms (placeholders / chips / datalist options)
+  "词汇": "Vocabulary", "校园生活": "Campus life", "期末考试": "Final exam",
+  "听力篇章": "Listening passage", "校园选课": "Course selection",
+  "气候变化讲座": "Climate change lecture", "光合作用与呼吸作用": "Photosynthesis & respiration",
+  "光反应与暗反应的区别": "Light vs. dark reactions",
+  "Google OAuth Client ID（公开标识）": "Google OAuth Client ID (public identifier)",
+  "写作批改 Writing Studio": "Writing Studio", "页面：": "Page: ",
+  "至少 150 词": "At least 150 words", "生成指南与卡片": "Generate guide & cards",
+  "可用论据": "Usable evidence", "已过": "passed", "考试": "exam",
+  // feedback
+  "反馈": "Feedback", "反馈问题": "Send feedback", "关闭反馈": "Close feedback",
+  "哪里不好用、想要什么功能，都可以告诉站长。": "Tell the site owner what feels broken or what you'd like added.",
+  "问题 / Bug": "Problem / Bug", "功能建议": "Feature idea", "反馈类型": "Feedback type",
+  "具体说说": "Details",
+  "例如：在听力页点播放没声音；或者希望增加错题导出功能…": "e.g. Play button on the listening page makes no sound; or I'd love mistake export…",
+  "联系邮箱（可选）": "Contact email (optional)", "想收到回复的话留个邮箱": "Leave an email if you'd like a reply",
+  "提交反馈": "Submit feedback", "提交中…": "Submitting…",
+  "反馈已提交，谢谢你！": "Feedback submitted — thank you!",
+  "站长会在后台看到你的反馈。": "The site owner will see it in the admin panel.",
+  "用户反馈": "User feedback", "加载反馈…": "Loading feedback…",
+  "还没有用户反馈。别人点右下角「反馈」提交后会出现在这里。": "No feedback yet. Submissions from the Feedback button will appear here.",
+  "未读": "Unread", "已读": "Read", "已处理": "Done", "反馈状态": "Feedback status",
   // nav / header / common
   "首页": "Home", "听口": "Listening & Speaking", "写作": "Writing", "错题本": "Mistakes",
   "AI 导师": "AI Tutor", "进度": "Progress", "我的": "Me", "分享": "Share", "游客模式": "Guest mode",
@@ -656,13 +678,30 @@ const PATTERNS: [RegExp, string][] = [
   [/^(.+) · 目标 (.+)$/, "$1 · Target $2"],
 ];
 
+// Longest-first so composite labels ("例如：数学", "· 目标 90 分") translate
+// their Chinese segments too, not just the matched prefix.
+const EN_KEYS = Object.keys(EN).filter((k) => k.length >= 2).sort((a, b) => b.length - a.length);
+function translateSegments(text: string): string {
+  let out = text;
+  for (const k of EN_KEYS) {
+    if (out.includes(k)) out = out.split(k).join(EN[k]!);
+  }
+  return out;
+}
+
 export function translateText(text: string): string {
   const trimmed = text.trim();
   if (!trimmed || !/[一-鿿]/.test(trimmed)) return text;
   const exact = EN[trimmed];
   if (exact) return text.replace(trimmed, exact);
   for (const [re, rep] of PATTERNS) {
-    if (re.test(trimmed)) return text.replace(trimmed, trimmed.replace(re, rep));
+    if (re.test(trimmed)) return text.replace(trimmed, translateSegments(trimmed.replace(re, rep)));
+  }
+  // Composite UI labels not in the table verbatim: translate known segments.
+  // Length-capped so long user content is left alone.
+  if (trimmed.length <= 80) {
+    const segmented = translateSegments(trimmed);
+    if (segmented !== trimmed) return text.replace(trimmed, segmented);
   }
   return text;
 }
@@ -690,11 +729,11 @@ export function applyLanguage(lang: UiLang) {
       if (orig !== undefined && node.nodeValue !== orig) node.nodeValue = orig;
     }
   }
-  for (const el of document.querySelectorAll("[placeholder],[title],[aria-label]")) {
+  for (const el of document.querySelectorAll("[placeholder],[title],[aria-label],option[value]")) {
     if (el.closest("[data-no-translate]")) continue;
     let store = attrOriginals.get(el);
     if (!store) { store = {}; attrOriginals.set(el, store); }
-    for (const attr of ATTRS) {
+    for (const attr of el.tagName === "OPTION" ? [...ATTRS, "value"] : ATTRS) {
       const val = el.getAttribute(attr);
       if (val === null) continue;
       if (lang === "en") {

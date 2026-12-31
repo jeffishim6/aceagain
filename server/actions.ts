@@ -975,6 +975,24 @@ async function verifyGoogleIdToken(credential: string, clientId: string): Promis
 }
 
 
+/* ---------------- User feedback ---------------- */
+
+const ADMIN_EMAIL = "jeffrey696909@gmail.com";
+const feedbackOutSchema = z.object({
+  id: z.number(), profileId: z.number().nullable(), email: z.string().nullable(),
+  type: z.string(), content: z.string(), page: z.string(), status: z.string(),
+  createdAt: z.string(),
+});
+
+async function requireAdmin(ctx: Ctx): Promise<ProfileRow> {
+  const profile = await activeProfile(ctx);
+  const emails = [profile?.email, profile?.googleEmail].map((e) => e?.toLowerCase());
+  if (!profile || !emails.includes(ADMIN_EMAIL)) {
+    throw new Error("只有站长可以查看用户反馈。");
+  }
+  return profile;
+}
+
 export const Actions = {
 getDashboard: defineAction({
 description: "Returns materials, study stats, today's due flashcards, exam goal, weak topics, accuracy trend and recent sets.",
@@ -3678,6 +3696,74 @@ async handler(ctx) {
   await db.update(schema.profiles).set({
     googleSub: null, googleEmail: null, googleName: null, updatedAt: new Date(),
   }).where(eq(schema.profiles.id, profile.id));
+  ctx.invalidateQueries();
+  return { ok: true };
+},
+}),
+
+submitFeedback: defineAction({
+description: "Submits user feedback (bug / suggestion / other). Guests and signed-in users may submit; rate-limited per browser.",
+request: z.object({
+  type: z.enum(["bug", "suggestion", "other"]).default("other"),
+  content: z.string().trim().min(2, "请写一下具体问题或建议").max(2000, "内容太长了，请控制在 2000 字以内"),
+  email: z.string().trim().max(120).default(""),
+  page: z.string().trim().max(60).default(""),
+}),
+response: z.object({ ok: z.boolean(), id: z.number() }),
+async handler(ctx, args) {
+  if (args.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(args.email)) {
+    throw new Error("联系邮箱格式不正确，不想留邮箱可以留空。");
+  }
+  const db = ctx.db<typeof schema>();
+  const key = viewerKey(ctx);
+  const since = new Date(Date.now() - 10 * 60 * 1000);
+  const recent = await db.select({ id: schema.feedback.id }).from(schema.feedback)
+    .where(and(eq(schema.feedback.viewerKey, key), sql`${schema.feedback.createdAt} >= ${since.getTime()}`));
+  if (recent.length >= 5) throw new Error("反馈提交太频繁了，请稍后再试。");
+  const profile = await activeProfile(ctx);
+  const [row] = await db.insert(schema.feedback).values({
+    profileId: profile?.id ?? null,
+    email: args.email.toLowerCase() || profile?.email || profile?.googleEmail || null,
+    type: args.type, content: args.content, page: args.page, viewerKey: key,
+  }).returning({ id: schema.feedback.id });
+  return { ok: true, id: row!.id };
+},
+}),
+
+listFeedback: defineAction({
+description: "Lists user feedback, newest first (site owner only, verified server-side by profile email).",
+request: z.object({ limit: z.number().int().min(1).max(200).default(100) }),
+response: z.object({ items: z.array(feedbackOutSchema), unreadCount: z.number() }),
+async handler(ctx, args) {
+  await requireAdmin(ctx);
+  const db = ctx.db<typeof schema>();
+  const rows = await db.select().from(schema.feedback)
+    .orderBy(desc(schema.feedback.id)).limit(args.limit);
+  const unread = await db.select({ id: schema.feedback.id }).from(schema.feedback)
+    .where(eq(schema.feedback.status, "unread"));
+  return {
+    items: rows.map((r) => ({
+      id: r.id, profileId: r.profileId, email: r.email, type: r.type,
+      content: r.content, page: r.page, status: r.status,
+      createdAt: r.createdAt.toISOString(),
+    })),
+    unreadCount: unread.length,
+  };
+},
+}),
+
+updateFeedbackStatus: defineAction({
+description: "Updates a feedback item's status: unread / read / done (site owner only).",
+request: z.object({
+  id: z.number().int(),
+  status: z.enum(["unread", "read", "done"]),
+}),
+response: z.object({ ok: z.boolean() }),
+async handler(ctx, args) {
+  await requireAdmin(ctx);
+  const db = ctx.db<typeof schema>();
+  await db.update(schema.feedback).set({ status: args.status })
+    .where(eq(schema.feedback.id, args.id));
   ctx.invalidateQueries();
   return { ok: true };
 },

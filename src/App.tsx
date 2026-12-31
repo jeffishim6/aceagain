@@ -113,6 +113,7 @@ export function App() {
   const qc = useQueryClient();
   const [view, setView] = useState<View>({ name: "home" });
   const [shareTarget, setShareTarget] = useState<ShareTarget | null>(null);
+  const [showFeedback, setShowFeedback] = useState(false);
   const dashboard = useQuery({ queryKey: ["dashboard"], queryFn: () => api.getDashboard({}) });
   const account = useQuery({ queryKey: ["account"], queryFn: () => api.getAccount({}) });
   const [uiLang, setUiLang] = useState<UiLang>(() => initialLanguage());
@@ -205,7 +206,7 @@ export function App() {
           </p>
         </div>
       )}
-      <main className="mx-auto w-full max-w-3xl px-4 pb-32">
+      <main key={view.name} className="anim-page mx-auto w-full max-w-3xl px-4 pb-32">
         {view.name === "home" && (
           <Home data={dashboard.data} loading={dashboard.isPending} error={dashboard.error ? errMsg(dashboard.error) : null}
             onRetry={() => dashboard.refetch()} go={go} />
@@ -225,6 +226,11 @@ export function App() {
         <ShareDialog target={shareTarget} account={account.data} go={go}
           onClose={() => setShareTarget(null)} />
       )}
+      <button type="button" onClick={() => setShowFeedback(true)} aria-label="反馈问题"
+        className="anim-pop fixed bottom-24 right-4 z-30 inline-flex items-center gap-1.5 rounded-full bg-[var(--accent)] px-4 py-2.5 text-sm font-semibold text-[var(--on-accent)] shadow-lg">
+        <MessageSquare className="h-4 w-4" aria-hidden />反馈
+      </button>
+      {showFeedback && <FeedbackDialog page={view.name} onClose={() => setShowFeedback(false)} />}
       <nav aria-label="主导航" className="fixed inset-x-0 bottom-0 z-20 border-t border-[var(--border)] bg-[var(--surface)] pb-safe">
         <div className="mx-auto grid max-w-3xl grid-cols-6">
           {([
@@ -325,7 +331,14 @@ function Home({ data, loading, error, onRetry, go }: {
   const [search, setSearch] = useState("");
   const [showAllCategories, setShowAllCategories] = useState(false);
 
-  if (loading) return <p className="py-16 text-center text-[var(--dim)]"><Spinner label="加载中…" /></p>;
+  if (loading) return (
+    <div className="pt-6" aria-label="加载中…">
+      <div className="skeleton h-4 w-56" /><div className="skeleton mt-3 h-9 w-44" />
+      <div className="skeleton mt-6 h-28 w-full" />
+      <div className="mt-4 grid grid-cols-3 gap-3"><div className="skeleton h-24" /><div className="skeleton h-24" /><div className="skeleton h-24" /></div>
+      <div className="skeleton mt-6 h-40 w-full" />
+    </div>
+  );
   if (error || !data) return (
     <div className="py-16 text-center">
       <p className="text-[var(--coral)]">{error ?? "加载失败"}</p>
@@ -4501,7 +4514,7 @@ function ShareDialog({ target, account, onClose, go }: {
   });
 
   return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/45 p-0 sm:items-center sm:p-4"
+    <div className="anim-fade fixed inset-0 z-40 flex items-end justify-center bg-black/45 p-0 sm:items-center sm:p-4"
       role="dialog" aria-modal="true" aria-label={`分享${target.title}`}>
       <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-[var(--surface)] p-5 pb-safe sm:rounded-3xl">
         <div className="flex items-start justify-between gap-3">
@@ -5124,6 +5137,133 @@ function DeploySection() {
 
 /* ---- Account page ---- */
 
+
+const FEEDBACK_TYPE_LABEL: Record<string, string> = { bug: "问题 / Bug", suggestion: "功能建议", other: "其他" };
+const FEEDBACK_STATUS_LABEL: Record<string, string> = { unread: "未读", read: "已读", done: "已处理" };
+
+function FeedbackDialog({ page, onClose }: { page: string; onClose: () => void }) {
+  const [type, setType] = useState<"bug" | "suggestion" | "other">("bug");
+  const [content, setContent] = useState("");
+  const [email, setEmail] = useState("");
+  const [error, setError] = useState("");
+  const [sent, setSent] = useState(false);
+  const submit = useMutation({
+    mutationFn: () => api.submitFeedback({ type, content: content.trim(), email: email.trim(), page }),
+    onSuccess: () => setSent(true),
+    onError: (e) => setError(errMsg(e)),
+  });
+  return (
+    <div className="anim-fade fixed inset-0 z-40 flex items-end justify-center bg-black/45 sm:items-center sm:p-4"
+      role="dialog" aria-modal="true" aria-label="反馈问题" onClick={onClose}>
+      <div className="anim-sheet max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-[var(--surface)] p-5 pb-safe sm:rounded-3xl"
+        onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h2 className="font-serif-cn text-xl font-bold">反馈问题</h2>
+            <p className="mt-1 text-sm text-[var(--dim)]">哪里不好用、想要什么功能，都可以告诉站长。</p>
+          </div>
+          <button type="button" onClick={onClose} aria-label="关闭反馈" className="rounded-full bg-[var(--surface2)] p-2">
+            <X className="h-4 w-4" aria-hidden />
+          </button>
+        </div>
+        {sent ? (
+          <div className="py-8 text-center">
+            <CheckCircle2 className="mx-auto h-10 w-10 text-[var(--teal)]" aria-hidden />
+            <p className="mt-3 font-bold">反馈已提交，谢谢你！</p>
+            <p className="mt-1 text-sm text-[var(--dim)]">站长会在后台看到你的反馈。</p>
+            <button type="button" onClick={onClose}
+              className="mt-5 rounded-full bg-[var(--accent)] px-6 py-2.5 font-semibold text-[var(--on-accent)]">完成</button>
+          </div>
+        ) : (
+          <form className="mt-4 space-y-4" onSubmit={(e) => { e.preventDefault(); setError(""); submit.mutate(); }}>
+            <div className="grid grid-cols-3 gap-2" role="group" aria-label="反馈类型">
+              {(["bug", "suggestion", "other"] as const).map((t) => (
+                <button key={t} type="button" aria-pressed={type === t} onClick={() => setType(t)}
+                  className={`rounded-full px-3 py-2 text-sm ${type === t ? "bg-[var(--accent)] font-semibold text-[var(--on-accent)]" : "bg-[var(--surface2)] text-[var(--dim)]"}`}>
+                  {FEEDBACK_TYPE_LABEL[t]}
+                </button>
+              ))}
+            </div>
+            <div>
+              <label htmlFor="feedback-content" className="text-sm font-semibold">具体说说</label>
+              <textarea id="feedback-content" value={content} onChange={(e) => setContent(e.target.value)}
+                rows={5} maxLength={2000} required
+                placeholder="例如：在听力页点播放没声音；或者希望增加错题导出功能…"
+                className="mt-1.5 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] p-3" />
+            </div>
+            <div>
+              <label htmlFor="feedback-email" className="text-sm font-semibold">联系邮箱（可选）</label>
+              <input id="feedback-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)}
+                placeholder="想收到回复的话留个邮箱"
+                className="mt-1.5 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] p-3" />
+            </div>
+            {error && <ErrorNote text={error} />}
+            <button type="submit" disabled={submit.isPending || content.trim().length < 2}
+              className="w-full rounded-full bg-[var(--accent)] py-3 font-semibold text-[var(--on-accent)] disabled:opacity-50">
+              {submit.isPending ? <Spinner label="提交中…" /> : "提交反馈"}
+            </button>
+          </form>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function FeedbackAdminSection({ active }: { active: Profile | null }) {
+  const qc = useQueryClient();
+  const isAdmin = [active?.email, active?.googleEmail]
+    .some((e) => e?.toLowerCase() === "jeffrey696909@gmail.com");
+  const list = useQuery({
+    queryKey: ["feedback"], queryFn: () => api.listFeedback({ limit: 100 }), enabled: isAdmin,
+  });
+  const setStatus = useMutation({
+    mutationFn: (args: { id: number; status: "unread" | "read" | "done" }) => api.updateFeedbackStatus(args),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["feedback"] }),
+  });
+  if (!isAdmin) return null;
+  const items = list.data?.items ?? [];
+  return (
+    <section className="rounded-[var(--radius)] bg-[var(--surface)] p-5" aria-label="用户反馈">
+      <div className="flex items-center gap-2">
+        <h2 className="font-serif-cn text-lg font-bold">用户反馈</h2>
+        {(list.data?.unreadCount ?? 0) > 0 && (
+          <span className="rounded-full bg-[var(--coral)] px-2 py-0.5 text-xs font-bold text-white">
+            {list.data!.unreadCount} 条未读
+          </span>
+        )}
+      </div>
+      {list.isPending && <p className="mt-3 text-sm text-[var(--dim)]"><Spinner label="加载反馈…" /></p>}
+      {list.error && <div className="mt-3"><ErrorNote text={errMsg(list.error)} /></div>}
+      {list.data && items.length === 0 && (
+        <p className="mt-3 text-sm text-[var(--dim)]">还没有用户反馈。别人点右下角「反馈」提交后会出现在这里。</p>
+      )}
+      <ul className="mt-3 space-y-3">
+        {items.map((f) => (
+          <li key={f.id} className={`rounded-[var(--radius)] border border-[var(--border)] p-3.5 ${f.status === "unread" ? "bg-[var(--amber-bg)]/40" : ""}`}>
+            <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--dim)]">
+              <span className="rounded-full bg-[var(--surface2)] px-2 py-0.5 font-semibold text-[var(--text)]">{FEEDBACK_TYPE_LABEL[f.type] ?? f.type}</span>
+              <span>{new Date(f.createdAt).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}</span>
+              {f.page && <span>页面：{f.page}</span>}
+              {f.email && <span className="break-all">{f.email}</span>}
+            </div>
+            <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-relaxed">{f.content}</p>
+            <div className="mt-2.5 flex gap-1.5" role="group" aria-label="反馈状态">
+              {(["unread", "read", "done"] as const).map((st) => (
+                <button key={st} type="button" aria-pressed={f.status === st}
+                  disabled={setStatus.isPending}
+                  onClick={() => setStatus.mutate({ id: f.id, status: st })}
+                  className={`rounded-full px-3 py-1 text-xs ${f.status === st ? "bg-[var(--accent)] font-semibold text-[var(--on-accent)]" : "bg-[var(--surface2)] text-[var(--dim)]"}`}>
+                  {FEEDBACK_STATUS_LABEL[st]}
+                </button>
+              ))}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 function AccountView({ go }: { go: (v: View) => void }) {
   const qc = useQueryClient();
   const account = useQuery({ queryKey: ["account"], queryFn: () => api.getAccount({}) });
@@ -5187,6 +5327,8 @@ function AccountView({ go }: { go: (v: View) => void }) {
         <EmailSection active={active} onDone={done} />
 
         <GoogleSection account={data} active={active} onDone={done} />
+
+        <FeedbackAdminSection active={active} />
 
         <DeploySection />
 

@@ -85,3 +85,85 @@ input::placeholder, textarea::placeholder { color: var(--dim); opacity: .8; }
   button { transition: none; }
   button:not(:disabled):active { transform: none; }
 }
+
+/* ---- Motion: restrained, transform/opacity only (GPU-friendly) ---- */
+@keyframes fade-up {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes pop-in {
+  from { opacity: 0; transform: scale(.92); }
+  to { opacity: 1; transform: scale(1); }
+}
+@keyframes sheet-up {
+  from { opacity: 0; transform: translateY(28px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes bar-grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes shimmer {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+}
+
+.anim-page { animation: fade-up .32s cubic-bezier(.2,.7,.3,1) both; }
+.anim-fade { animation: fade-in .2s ease both; }
+.anim-pop { animation: pop-in .25s cubic-bezier(.2,.7,.3,1) both; }
+.anim-sheet { animation: sheet-up .3s cubic-bezier(.2,.7,.3,1) both; }
+
+/* Cards / sections rise in, staggered within their container */
+main section, main article, main li, main dl > div {
+  animation: fade-up .38s cubic-bezier(.2,.7,.3,1) both;
+}
+main section:nth-child(2), main li:nth-child(2) { animation-delay: .04s; }
+main section:nth-child(3), main li:nth-child(3) { animation-delay: .08s; }
+main section:nth-child(4), main li:nth-child(4) { animation-delay: .12s; }
+main section:nth-child(5), main li:nth-child(5) { animation-delay: .16s; }
+main section:nth-child(6), main li:nth-child(6) { animation-delay: .2s; }
+main section:nth-child(7), main li:nth-child(7) { animation-delay: .24s; }
+main section:nth-child(n+8), main li:nth-child(n+8) { animation-delay: .28s; }
+
+/* Buttons: gentle hover lift + press */
+@media (hover: hover) {
+  button:not(:disabled):hover { transform: translateY(-1px); }
+}
+button:not(:disabled):active { transform: scale(.97); }
+
+/* Bottom tab bar: active icon pops, indicator dot */
+nav[aria-label="主导航"] button svg { transition: transform .22s cubic-bezier(.2,.7,.3,1); }
+nav[aria-label="主导航"] button[aria-current="page"] svg { transform: scale(1.18) translateY(-1px); }
+nav[aria-label="主导航"] button { position: relative; }
+nav[aria-label="主导航"] button[aria-current="page"]::after {
+  content: ""; position: absolute; bottom: 3px; left: 50%;
+  width: 4px; height: 4px; border-radius: 9999px;
+  background: var(--teal); transform: translateX(-50%);
+  animation: pop-in .25s ease both;
+}
+
+/* Progress bars grow from the left; width changes glide */
+main div[style*="%"], main span[style*="%"] {
+  transform-origin: left center;
+  animation: bar-grow .7s cubic-bezier(.2,.7,.3,1) both;
+  transition: width .5s cubic-bezier(.2,.7,.3,1);
+}
+
+/* Skeleton loading */
+.skeleton {
+  border-radius: var(--radius);
+  background: linear-gradient(100deg, var(--surface2) 40%, var(--surface) 50%, var(--surface2) 60%);
+  background-size: 200% 100%;
+  animation: shimmer 1.3s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .anim-page, .anim-fade, .anim-pop, .anim-sheet,
+  main section, main article, main li, main dl > div,
+  main div[style*="%"], main span[style*="%"],
+  nav[aria-label="主导航"] button[aria-current="page"]::after {
+    animation: none;
+  }
+  .skeleton { animation: none; }
+  button:not(:disabled):hover, button:not(:disabled):active { transform: none; }
+  nav[aria-label="主导航"] button svg { transition: none; }
+  main div[style*="%"], main span[style*="%"] { transition: none; }
+}

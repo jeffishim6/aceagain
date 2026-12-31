@@ -286,6 +286,18 @@ export const authNonces = sqliteTable("auth_nonces", {
   createdAt: ts("created_at"),
 });
 
+export const feedback = sqliteTable("feedback", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  profileId: integer("profile_id"),
+  email: text("email"),
+  type: text("type", { enum: ["bug", "suggestion", "other"] }).notNull().default("other"),
+  content: text("content").notNull(),
+  page: text("page").notNull().default(""),
+  status: text("status", { enum: ["unread", "read", "done"] }).notNull().default("unread"),
+  viewerKey: text("viewer_key").notNull().default(""),
+  createdAt: ts("created_at"),
+});
+
 export const authSessions = sqliteTable("auth_sessions", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   tokenHash: text("token_hash").notNull(),
