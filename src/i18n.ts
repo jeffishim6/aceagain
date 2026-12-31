@@ -922,7 +922,9 @@ export const EN: Record<string, string> = {
   "新密码至少需要 8 位。": "New password must be at least 8 characters.",
   "修改中…": "Changing…", "确认修改密码": "Confirm password change",
   "邮箱登录或注册": "Email login or sign up", "登录": "Log in", "注册": "Sign up",
-  "登录 / 注册": "Log in / Sign up", "账号登录": "Account sign-in", "或": "or",
+  "登录 / 注册": "Log in / Sign up",
+  "当前为游客模式，但本浏览器已有档案记录；重新登录一次即可把档案绑定回当前浏览器。": "You're in guest mode, but this browser has a profile on record — sign in once to bind it back to this browser.",
+  "当前为游客模式，尚未绑定档案；登录后自动绑定。": "You're in guest mode with no profile bound yet; signing in binds one automatically.", "账号登录": "Account sign-in", "或": "or",
   "登录或注册": "Log in or sign up", "登录或创建档案": "log in or create a profile",
   "游客模式可先体验；保存数据前请先": "Guest mode lets you try things first; before saving data, please ",
   "游客可先体验；登录后保存数据，换设备也能继续。": "Try it as a guest first; sign in to save your data and continue on any device.",
@@ -1046,6 +1048,7 @@ export const EN: Record<string, string> = {
 };
 
 const PATTERNS: [RegExp, string][] = [
+  [/^当前档案「(.+)」已绑定本浏览器(.*)。$/, "Profile \"$1\" is bound to this browser$2."],
   [/^第 (\d+) 题选项$/, "Question $1 options"],
   [/^第 (\d+) 稿$/, "Draft $1"],
   [/· 第 (\d+) \/ (\d+) 张/, "· Card $1 / $2"],

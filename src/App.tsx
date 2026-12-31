@@ -186,24 +186,42 @@ export function App() {
   };
   const go = (v: View) => { setView(v); window.scrollTo({ top: 0 }); };
   const activeProfile = account.data?.profiles.find((p) => p.id === account.data?.activeProfileId) ?? null;
-  const googleRestored = useRef(false);
+  const restoring = useRef(false);
   useEffect(() => {
-    if (googleRestored.current || !account.data) return;
-    googleRestored.current = true;
-    const token = safeStorage.get("googleSessionToken");
-    if (token && !activeProfile?.googleEmail) {
-      api.googleSession({ token })
-        .then(() => qc.invalidateQueries())
-        .catch(() => safeStorage.remove("googleSessionToken"));
-    }
+    // Self-heal: if this browser still holds a sign-in token but the server
+    // says guest (cookie identity changed / stale guest marker), restore the
+    // session — it rebinds the profile to the current viewer and sets it
+    // active. Runs whenever we land in guest mode with a token, not once.
+    if (!account.data?.isGuest || restoring.current) return;
+    const googleToken = safeStorage.get("googleSessionToken");
     const emailToken = safeStorage.get("emailSessionToken");
-    if (emailToken && !activeProfile?.email) {
-      api.emailSession({ token: emailToken })
-        .then(() => qc.invalidateQueries())
-        .catch(() => safeStorage.remove("emailSessionToken"));
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [account.data]);
+    if (!googleToken && !emailToken) return;
+    restoring.current = true;
+    void (async () => {
+      const attempt = async (kind: "google" | "email", token: string) => {
+        for (let i = 0; i < 2; i++) {
+          try {
+            if (kind === "google") await api.googleSession({ token });
+            else await api.emailSession({ token });
+            return true;
+          } catch (e) {
+            const msg = e instanceof Error ? e.message : "";
+            if (/过期|不存在|解除/.test(msg)) {
+              safeStorage.remove(kind === "google" ? "googleSessionToken" : "emailSessionToken");
+              return false;
+            }
+            if (i === 0) await new Promise((r) => setTimeout(r, 800));
+          }
+        }
+        return false;
+      };
+      let ok = false;
+      if (googleToken) ok = await attempt("google", googleToken);
+      if (!ok && emailToken) ok = await attempt("email", emailToken);
+      restoring.current = false;
+      if (ok) await qc.refetchQueries({ queryKey: ["account"] });
+    })();
+  }, [account.data?.isGuest, qc]);
 
   return (
     <ShareContext.Provider value={setShareTarget}>
@@ -5278,6 +5296,13 @@ function AuthCard({ account, active, onDone }: {
           ? "登录后档案与数据跟随账号，换设备登录同一账号即可回到同一份数据。"
           : "游客可先体验；登录后保存数据，换设备也能继续。"}
       </p>
+      <p className="mt-2 rounded-lg bg-[var(--surface2)] px-3 py-2 text-xs leading-relaxed text-[var(--dim)]" role="status">
+        {active
+          ? `当前档案「${active.name}」已绑定本浏览器${active.googleEmail ? ` · Google ${active.googleEmail}` : ""}${active.email ? ` · 邮箱 ${active.email}` : ""}。`
+          : account.profiles.length > 0
+            ? "当前为游客模式，但本浏览器已有档案记录；重新登录一次即可把档案绑定回当前浏览器。"
+            : "当前为游客模式，尚未绑定档案；登录后自动绑定。"}
+      </p>
       <div className="mt-4">
         <GoogleSection account={account} active={active} onDone={onDone} embedded />
       </div>
@@ -5480,12 +5505,6 @@ function AccountView({ go }: { go: (v: View) => void }) {
                   {active.hasPin ? " · 已设 PIN" : ""}
                   {active.email ? ` · 邮箱 ${active.email}` : ""}{active.googleEmail ? ` · Google ${active.googleEmail}` : ""}
                 </p>
-                {profileCategoryLabel(active) === "未设置目标考试" && (
-                  <button type="button" className="mt-1 text-sm font-semibold text-[var(--teal)] underline"
-                    onClick={() => document.getElementById("edit-profile-category")?.scrollIntoView({ behavior: "smooth", block: "center" })}>
-                    设置目标考试
-                  </button>
-                )}
               </div>
               <LockButton onDone={done} onFail={fail} />
             </div>
@@ -5675,7 +5694,7 @@ function ProfileList({ account, active, go, onDone, onFail }: {
   );
 }
 
-function ProfileFields({ idPrefix, name, setName, color, setColor, category, setCategory, targetScore, setTargetScore, examDate, setExamDate, language, setLanguage }: {
+function ProfileFields({ idPrefix, name, setName, color, setColor, category, setCategory, targetScore, setTargetScore, examDate, setExamDate, language, setLanguage, hideCategory = false }: {
   idPrefix: string;
   name: string; setName: (v: string) => void;
   color: string; setColor: (v: string) => void;
@@ -5683,6 +5702,7 @@ function ProfileFields({ idPrefix, name, setName, color, setColor, category, set
   targetScore: string; setTargetScore: (v: string) => void;
   examDate: string; setExamDate: (v: string) => void;
   language: "zh-CN" | "en"; setLanguage: (v: "zh-CN" | "en") => void;
+  hideCategory?: boolean;
 }) {
   return (
     <div className="space-y-3">
@@ -5717,6 +5737,7 @@ function ProfileFields({ idPrefix, name, setName, color, setColor, category, set
         </div>
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
+        {!hideCategory && (
         <div>
           <label htmlFor={`${idPrefix}-category`} className="text-sm font-medium">主要考试类别</label>
           <select id={`${idPrefix}-category`} value={category} onChange={(e) => setCategory(e.target.value as CategoryKey)}
@@ -5724,6 +5745,7 @@ function ProfileFields({ idPrefix, name, setName, color, setColor, category, set
             {CATEGORIES.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
           </select>
         </div>
+        )}
         <div>
           <label htmlFor={`${idPrefix}-target`} className="text-sm font-medium">目标分数（可选）</label>
           <input id={`${idPrefix}-target`} {...FIELDS.createProfile.targetScore} value={targetScore}
@@ -5861,7 +5883,7 @@ function EditProfileForm({ profile, onDone, onFail }: {
       <div className="mt-4">
         <ProfileFields idPrefix="edit-profile" name={name} setName={setName} color={color} setColor={setColor}
           category={category} setCategory={setCategory} targetScore={targetScore} setTargetScore={setTargetScore}
-          examDate={examDate} setExamDate={setExamDate} language={language} setLanguage={setLanguage} />
+          examDate={examDate} setExamDate={setExamDate} language={language} setLanguage={setLanguage} hideCategory />
       </div>
       <fieldset className="mt-4">
         <legend className="text-sm font-semibold">隐私偏好</legend>
