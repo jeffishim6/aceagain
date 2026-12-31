@@ -233,7 +233,7 @@ export const EN: Record<string, string> = {
   "管理员身份由服务端按登录邮箱校验（ADMIN_EMAILS），用管理员邮箱登录即生效。": "Admin access is verified server-side by sign-in email (ADMIN_EMAILS).",
   "切换到深色背景": "Switch to dark background", "切换到白色背景": "Switch to light background",
   "今日已用": "Used today", "次，剩余": ", remaining", "管理员不限次": "Admin: unlimited",
-  "额度用完后当天 AI 生成不可用，次日自动恢复；热门主题可能直接复用缓存、不消耗额度。AI 生成内容仅供参考，请与教材和老师要求核对。保存需要学习者档案，游客请先在「我的」创建档案。": "Once the daily quota is used up, AI generation pauses until tomorrow; hot topics may reuse cached content without using quota. AI content is for reference only. Saving needs a learner profile — guests, create one under Me first.",
+  "。额度用完后当天 AI 生成不可用，次日自动恢复；热门主题可能直接复用缓存、不消耗额度。AI 生成内容仅供参考，请与教材和老师要求核对。保存需要学习者档案，游客请先在「我的」创建档案。": ". Once the daily quota is used up, AI generation pauses until tomorrow; hot topics may reuse cached content without using quota. AI content is for reference only. Saving needs a learner profile — guests, create one under Me first.",
   "上传笔记、教材或 PDF，AI 帮你整理成复习指南、记忆卡片和练习题；没有资料也可以按主题直接生成。": "Upload notes, textbook pages, or a PDF — AI turns them into a study guide, flashcards, and practice questions. No material? Generate by topic instead.",
   // composite-label terms (placeholders / chips / datalist options)
   "词汇": "Vocabulary", "校园生活": "Campus life", "期末考试": "Final exam",
@@ -1129,7 +1129,10 @@ export function translateText(text: string): string {
   // Length-capped so long user content is left alone, and never splice a
   // Chinese sentence into half-English: if substantial Chinese would remain,
   // keep the original sentence whole instead.
-  if (tight.length <= 80) {
+  {
+    // No length cap: long UI sentences whose whole text is in the table as
+    // segments must translate; user content is protected by the remaining-
+    // CJK check below (it stays whole when much Chinese would remain).
     const segmented = translateSegments(tight);
     const remainingCjk = (segmented.match(/[一-鿿]/g) ?? []).length;
     if (segmented !== tight && remainingCjk <= 6) return text.replace(trimmed, segmented);
