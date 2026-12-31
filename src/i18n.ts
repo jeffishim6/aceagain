@@ -234,6 +234,36 @@ export const EN: Record<string, string> = {
   "写作批改 Writing Studio": "Writing Studio", "页面：": "Page: ",
   "至少 150 词": "At least 150 words", "生成指南与卡片": "Generate guide & cards",
   "可用论据": "Usable evidence", "已过": "passed", "考试": "exam",
+  // unified start-review form + chatbox
+  "下面每一项都是可选的，填任意一项就能生成。没有资料也可以，AI 会按主题或你的描述直接生成复习指南、卡片与练习。": "Everything below is optional — fill in any one item to generate. No material needed: AI can build your study guide, flashcards, and practice straight from a topic or your own description.",
+  "具体考试 / 科目 / 技能（可选）": "Specific exam / subject / skill (optional)",
+  "复习主题（可选）": "Review topic (optional)",
+  "按官方单元选范围（可选，可多选）": "Pick official units (optional, multi-select)",
+  "已有资料（可选）": "Existing material (optional)",
+  "不选已有资料": "Don't use an existing material",
+  "份资料可选；只选资料、不填其他项时直接打开它，不消耗 AI。": " materials available. Picking only a material (nothing else) just opens it — no AI used.",
+  "上传 / 粘贴资料（可选）": "Upload / paste material (optional)",
+  "不需要资料也可以生成。上传 PDF、笔记照片或粘贴文字，AI 会结合你的资料出指南、卡片和练习。": "Material is optional — you can generate without it. Upload a PDF or notes photo, or paste text, and AI will build the guide, flashcards, and practice from your material.",
+  "或粘贴资料文字（可选）": "Or paste material text (optional)",
+  "附带练习题量（可选）": "Practice questions included (optional)",
+  "自动（按你的描述决定）": "Auto (decided from your description)",
+  "难度（可选）": "Difficulty (optional)",
+  "直接说你想干嘛": "Just say what you want",
+  "例如：帮我复习 AP Bio 光合作用，出 10 道题": "e.g. Help me review AP Bio photosynthesis, 10 questions",
+  "帮我复习 AP Bio 光合作用，出 10 道题": "Help me review AP Bio photosynthesis — 10 questions",
+  "根据我上传的笔记做卡片": "Make flashcards from my uploaded notes",
+  "CET-4 高频词汇，只做卡片": "CET-4 high-frequency vocabulary, flashcards only",
+  "不用填上面的表单也可以，只在这里说一句就行；AI 会自己理解主题、题量和要指南、卡片还是练习。": "You can skip the form above and just say it here — AI figures out the topic, question count, and whether you want a guide, flashcards, or practice.",
+  "生成复习": "Generate review",
+  "AI 正在理解你的需求并生成…": "AI is understanding your request and generating…",
+  "AI 正在生成…": "AI is generating…",
+  "至少填一项再生成：复习主题、已有资料、上传/粘贴资料，或在下方直接说你想复习什么。": "Fill in at least one thing first: a topic, an existing material, uploaded/pasted material, or just say below what you want to review.",
+  "听力、口语和作文批改在底部「听口」「写作」页练；这里可以生成复习指南、记忆卡片和练习题。想复习哪个主题？": "Listening, speaking, and essay feedback live under Listening & Speaking and Writing. Here you can generate study guides, flashcards, and practice questions — which topic do you want to review?",
+  "你提到了上传的笔记/资料，但还没有选已有资料或上传文件。请在上方选一份已有资料，或上传/粘贴资料后再生成。": "You mentioned uploaded notes/material, but haven't picked an existing material or uploaded a file yet. Pick one above or upload/paste your material, then generate.",
+  "想复习什么呢？可以这样说：「帮我复习 AP Bio 光合作用，出 10 道题」，或在上方填一个主题。": "What would you like to review? Try: \u201cHelp me review AP Bio photosynthesis, 10 questions\u201d — or enter a topic above.",
+  "免费使用 · AI 每日额度有限": "Free to use · Daily AI limit applies",
+  "免费使用，AI 每日额度有限：额度用完后当天 AI 生成不可用，次日自动恢复。AI 生成内容仅供参考，请与教材和老师要求核对。保存需要学习者档案，游客请先在「我的」创建档案。": "Free to use, with a daily AI limit: once the day's quota is used up, AI generation pauses until it resets the next day. AI-generated content is for reference only — check it against your textbook and teacher's requirements. Saving needs a learner profile; guests, please create one under Me first.",
+  "AI 预估区间": "AI-estimated range", "（非官方成绩）": "(not an official score)",
   // feedback
   "反馈": "Feedback", "反馈问题": "Send feedback", "关闭反馈": "Close feedback",
   "哪里不好用、想要什么功能，都可以告诉站长。": "Tell the site owner what feels broken or what you'd like added.",
@@ -859,6 +889,8 @@ export const EN: Record<string, string> = {
 };
 
 const PATTERNS: [RegExp, string][] = [
+  [/^这里是「学习者档案 \+ PIN」，绑定当前浏览器（(.+)）；用邮箱或 Google 登录后，档案与数据会跟随你的账号，换设备登录同一账号即可回到同一份数据。$/, "This is your learner profile + PIN, bound to this browser ($1). After signing in with Email or Google, your profile and data follow your account — log in with the same account on another device to get the same data back."],
+  [/^共 (\d+) 份资料可选；只选资料、不填其他项时直接打开它，不消耗 AI。$/, "$1 materials available. Picking only a material (nothing else) just opens it — no AI used."],
   [/^已选 (\d+) 个单元$/, "$1 units selected"],
   [/^(\d+)\. (.+)$/, "$1. $2"],
   [/^选择资料（共 (\d+) 份）$/, "Choose a material ($1 available)"],
@@ -913,16 +945,28 @@ function translateSegments(text: string): string {
 export function translateText(text: string): string {
   const trimmed = text.trim();
   if (!trimmed || !/[一-鿿]/.test(trimmed)) return text;
-  const exact = EN[trimmed];
-  if (exact) return text.replace(trimmed, exact);
-  for (const [re, rep] of PATTERNS) {
-    if (re.test(trimmed)) return text.replace(trimmed, translateSegments(trimmed.replace(re, rep)));
+  // JSX line breaks split sentences with newlines/indentation, which used to
+  // break exact matches and leave half-translated splices. Try whitespace-
+  // normalized variants (collapsed, and spaces around CJK punctuation removed).
+  const collapsed = trimmed.replace(/\s+/g, " ");
+  const tight = collapsed.replace(/\s*([，。、；：！？·「」《》（）])\s*/g, "$1");
+  for (const variant of [trimmed, collapsed, tight]) {
+    const exact = EN[variant];
+    if (exact) return text.replace(trimmed, exact);
+  }
+  for (const variant of [trimmed, collapsed, tight]) {
+    for (const [re, rep] of PATTERNS) {
+      if (re.test(variant)) return text.replace(trimmed, translateSegments(variant.replace(re, rep)));
+    }
   }
   // Composite UI labels not in the table verbatim: translate known segments.
-  // Length-capped so long user content is left alone.
-  if (trimmed.length <= 80) {
-    const segmented = translateSegments(trimmed);
-    if (segmented !== trimmed) return text.replace(trimmed, segmented);
+  // Length-capped so long user content is left alone, and never splice a
+  // Chinese sentence into half-English: if substantial Chinese would remain,
+  // keep the original sentence whole instead.
+  if (tight.length <= 80) {
+    const segmented = translateSegments(tight);
+    const remainingCjk = (segmented.match(/[一-鿿]/g) ?? []).length;
+    if (segmented !== tight && remainingCjk <= 6) return text.replace(trimmed, segmented);
   }
   return text;
 }

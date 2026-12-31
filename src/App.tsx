@@ -393,6 +393,9 @@ function Home({ data, loading, error, onRetry, go }: {
         </div>
         <p className="mt-1 text-sm font-medium text-white/90">AI 智能学习与考试复习平台</p>
         <p className="mt-2 max-w-md text-sm leading-relaxed text-white/85">上传资料或输入主题，AI 生成复习指南、记忆卡片与练习题，陪你把考试复习到位。</p>
+        <p className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold text-white ring-1 ring-white/30">
+          <Sparkles className="h-3.5 w-3.5" aria-hidden />免费使用 · AI 每日额度有限
+        </p>
       </div>
       <h1 className="font-serif-cn text-3xl font-bold leading-tight">今天复习什么？</h1>
 
@@ -850,190 +853,32 @@ const STAGE_LABEL: Record<Exclude<UploadStage, "idle" | "error">, string> = {
 
 
 
-/** Unified start flow: material is optional. Pick an existing material,
- * type a topic (AI generates the material), or upload — same entry. */
+/** Unified start-review entry (Jeff's design): ONE form, everything optional.
+ * Topic, question count, existing material and upload/paste all live in the
+ * same form — material is optional, no upload needed to generate — with a
+ * chatbox below where the student just says what they want. */
 function StartPanel({ materials, go, initialCategory = "school" }: {
   materials: MaterialItem[]; go: (v: View) => void; initialCategory?: CategoryKey;
 }) {
-  const [mode, setMode] = useState<"topic" | "upload" | "existing">(materials.length ? "existing" : "topic");
-  const [selectedId, setSelectedId] = useState<number | null>(materials[0]?.id ?? null);
-  const modes = [
-    ...(materials.length ? [{ key: "existing" as const, label: "选已有资料" }] : []),
-    { key: "topic" as const, label: "输入主题" },
-    { key: "upload" as const, label: "上传资料" },
-  ];
-  return (
-    <section aria-label="开始复习" className="rounded-[var(--radius)] bg-[var(--surface)] p-5">
-      <h2 className="font-serif-cn flex items-center gap-2 text-lg font-bold">
-        <Sparkles className="h-5 w-5 text-[var(--teal)]" aria-hidden />开始复习
-      </h2>
-      <p className="mt-1 text-sm text-[var(--dim)]">选一份已有资料，或不选资料直接输入主题，都能生成复习指南、卡片与练习。</p>
-      <div className="mt-4 grid grid-cols-3 gap-1 rounded-full bg-[var(--surface2)] p-1" role="tablist" aria-label="开始方式">
-        {modes.map((m) => (
-          <button key={m.key} type="button" role="tab" aria-selected={mode === m.key} onClick={() => setMode(m.key)}
-            className={`rounded-full px-2 py-2 text-sm ${mode === m.key ? "bg-[var(--surface)] font-semibold shadow-sm" : "text-[var(--dim)]"}`}>
-            {m.label}
-          </button>
-        ))}
-      </div>
-      <div className="mt-4">
-        {mode === "existing" && (
-          <div className="space-y-3">
-            <label htmlFor="start-material" className="text-sm font-medium">选择资料（共 {materials.length} 份）</label>
-            <select id="start-material" value={selectedId ?? ""} onChange={(e) => setSelectedId(Number(e.target.value))}
-              className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5">
-              {materials.map((m) => (
-                <option key={m.id} value={m.id}>{categoryLabel(m.category)} · {m.subcategory || m.subject} · {m.title}</option>
-              ))}
-            </select>
-            <div className="grid grid-cols-2 gap-3">
-              <button type="button" disabled={!selectedId}
-                onClick={() => selectedId && go({ name: "material", id: selectedId, tab: "guide" })}
-                className="rounded-full bg-[var(--accent)] py-3 font-semibold text-[var(--on-accent)] disabled:opacity-50">看复习指南</button>
-              <button type="button" disabled={!selectedId}
-                onClick={() => selectedId && go({ name: "material", id: selectedId, tab: "practice" })}
-                className="rounded-full bg-[var(--surface2)] py-3 font-semibold disabled:opacity-50">做练习 / 模拟考</button>
-            </div>
-          </div>
-        )}
-        {mode === "topic" && (
-          <TopicPanel embedded initialCategory={initialCategory}
-            onCreated={(id) => go({ name: "material", id })} />
-        )}
-        {mode === "upload" && (
-          <UploadPanel embedded initialCategory={initialCategory}
-            onCreated={(id) => go({ name: "material", id })} />
-        )}
-      </div>
-    </section>
-  );
-}
-
-function TopicPanel({ onCreated, initialCategory = "school", embedded = false }: { onCreated: (id: number) => void; initialCategory?: CategoryKey; embedded?: boolean }) {
   const qc = useQueryClient();
   const [category, setCategory] = useState<CategoryKey>(initialCategory);
   const [subcategory, setSubcategory] = useState("");
   const [topic, setTopic] = useState("");
   const [selectedUnits, setSelectedUnits] = useState<string[]>([]);
   const [difficulty, setDifficulty] = useState<"混合" | "基础" | "中等" | "挑战">("混合");
-  const [questionCount, setQuestionCount] = useState(5);
-  const [error, setError] = useState("");
-  const cat = categoryOf(category);
-  const submit = useMutation({
-    mutationFn: () => api.generateTopicMaterial({
-      category, subcategory: subcategory.trim(), topic: topic.trim(), units: selectedUnits, difficulty, questionCount, targetScore: "",
-    }),
-    onSuccess: (r) => { qc.invalidateQueries(); onCreated(r.id); },
-    onError: (e) => setError(errMsg(e)),
-  });
-  return (
-    <section aria-label="按主题生成复习" className={embedded ? "" : "rounded-[var(--radius)] bg-[var(--surface)] p-5"}>
-      {!embedded && (<>
-      <h2 className="font-serif-cn flex items-center gap-2 text-lg font-bold">
-        <Sparkles className="h-5 w-5 text-[var(--teal)]" aria-hidden />按主题生成复习
-      </h2>
-      <p className="mt-1 text-sm text-[var(--dim)]">不用先有资料：选考试、填主题，AI 按大纲生成知识要点、复习指南、记忆卡片和练习题。</p>
-      </>)}
-      <form className="mt-4 space-y-3" onSubmit={(e) => { e.preventDefault(); setError(""); submit.mutate(); }}>
-        <div>
-          <span className="text-sm font-medium">考试 / 学习类别</span>
-          <div className="mt-1.5 flex flex-wrap gap-1.5" role="group" aria-label="考试 / 学习类别">
-            {CATEGORIES.map((c) => (
-              <button key={c.key} type="button" aria-pressed={category === c.key}
-                onClick={() => { setCategory(c.key); setSubcategory(""); setSelectedUnits([]); }}
-                className={`rounded-full px-3 py-1.5 text-[13px] ${category === c.key ? "bg-[var(--accent)] font-semibold text-[var(--on-accent)]" : "bg-[var(--surface2)] text-[var(--dim)]"}`}>
-                {c.label}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div>
-            <label htmlFor="topic-sub" className="text-sm font-medium">具体考试 / 科目 / 技能</label>
-            <input id="topic-sub" value={subcategory} onChange={(e) => { setSubcategory(e.target.value); setSelectedUnits([]); }}
-              list="topic-sub-options" placeholder={cat.subs[0] ? `例如：${cat.subs[0]}` : "填写具体考试或科目"}
-              className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5" />
-            <datalist id="topic-sub-options">{cat.subs.map((x) => <option key={x} value={x} />)}</datalist>
-          </div>
-          <div>
-            <label htmlFor="topic-name" className="text-sm font-medium">复习主题</label>
-            <input id="topic-name" value={topic} onChange={(e) => setTopic(e.target.value)} maxLength={80}
-              placeholder="例如：光合作用 / 高频词汇 / 二次函数"
-              className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5" />
-          </div>
-
-        {unitsFor(category, subcategory.trim()).length > 0 && (
-          <div>
-            <span className="text-sm font-medium">按官方单元选范围（可多选）</span>
-            <p className="mt-0.5 text-xs text-[var(--dim)]">单元依据官方大纲（如 College Board CED）；勾选后只按所选单元生成，也可以再补一个具体主题。</p>
-            <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="官方单元">
-              {unitsFor(category, subcategory.trim()).map((unit, i) => {
-                const label = `${i + 1}. ${unit.zh}`;
-                const active = selectedUnits.includes(label);
-                return (
-                  <button key={label} type="button" aria-pressed={active} data-unit-en={`${i + 1}. ${unit.en}`}
-                    onClick={() => setSelectedUnits((prev) => active ? prev.filter((x) => x !== label) : [...prev, label])}
-                    className={`rounded-full px-3 py-1.5 text-[13px] ${active ? "bg-[var(--teal)] font-semibold text-white" : "bg-[var(--surface2)] text-[var(--dim)]"}`}>
-                    {label}
-                  </button>
-                );
-              })}
-            </div>
-            {selectedUnits.length > 0 && (
-              <p className="mt-1.5 text-xs text-[var(--teal)]">已选 {selectedUnits.length} 个单元</p>
-            )}
-          </div>
-        )}
-          <div>
-            <label htmlFor="topic-diff" className="text-sm font-medium">难度</label>
-            <select id="topic-diff" value={difficulty} onChange={(e) => setDifficulty(e.target.value as typeof difficulty)}
-              className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5">
-              <option value="混合">混合</option><option value="基础">基础</option>
-              <option value="中等">中等</option><option value="挑战">挑战</option>
-            </select>
-          </div>
-          <div>
-            <label htmlFor="topic-count" className="text-sm font-medium">附带练习题量</label>
-            <select id="topic-count" value={questionCount} onChange={(e) => setQuestionCount(Number(e.target.value))}
-              className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5">
-              <option value={0}>不要练习题</option><option value={5}>5 题</option><option value={10}>10 题</option>
-            </select>
-          </div>
-        </div>
-        {error && <ErrorNote text={error} />}
-        <button type="submit" disabled={submit.isPending || (topic.trim().length < 2 && selectedUnits.length === 0)}
-          className="w-full rounded-full bg-[var(--accent)] py-3 font-semibold text-[var(--on-accent)] disabled:opacity-50">
-          {submit.isPending ? <Spinner label="AI 正在按主题生成…" /> : "生成复习材料"}
-        </button>
-        <p className="text-xs text-[var(--dim)]">AI 生成内容仅供参考，请与教材和老师要求核对。保存需要学习者档案，游客请先在「我的」创建档案。</p>
-      </form>
-    </section>
-  );
-}
-
-function UploadPanel({ onCreated, initialCategory = "school", embedded = false }: { onCreated: (id: number) => void; initialCategory?: CategoryKey; embedded?: boolean }) {
-  const qc = useQueryClient();
-  const [title, setTitle] = useState("");
-  const [category, setCategory] = useState<CategoryKey>(initialCategory);
-  const [subcategory, setSubcategory] = useState("");
-  const [targetScore, setTargetScore] = useState("");
-  const [examDate, setExamDate] = useState("");
-  const [subject, setSubject] = useState("数学");
-  const [customSubject, setCustomSubject] = useState("");
-  const [level, setLevel] = useState("");
+  const [questionCount, setQuestionCount] = useState<string>("auto");
+  const [existingId, setExistingId] = useState<string>("");
   const [text, setText] = useState("");
   const [file, setFile] = useState<File | null>(null);
-  const [stage, setStage] = useState<UploadStage>("idle");
-  const [stageNote, setStageNote] = useState("");
-  const [error, setError] = useState("");
   const [dragOver, setDragOver] = useState(false);
+  const [prompt, setPrompt] = useState("");
+  const [error, setError] = useState("");
+  const [stageNote, setStageNote] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
+  const cat = categoryOf(category);
+  const units = unitsFor(category, subcategory.trim());
 
-  const acceptFile = (f: File | null) => {
-    setFile(f); setError("");
-    if (f && !title.trim()) setTitle(f.name.replace(/\.[^.]+$/, ""));
-  };
-  const onFile = (e: ChangeEvent<HTMLInputElement>) => acceptFile(e.target.files?.[0] ?? null);
+  const acceptFile = (f: File | null) => { setFile(f); setError(""); };
   const onDrop = (e: DragEvent) => {
     e.preventDefault(); setDragOver(false);
     const f = e.dataTransfer.files?.[0];
@@ -1043,13 +888,12 @@ function UploadPanel({ onCreated, initialCategory = "school", embedded = false }
 
   const submit = useMutation({
     mutationFn: async () => {
-      const subj = category === "school"
-        ? (subcategory.trim() || (subject === "其他" && customSubject.trim() ? customSubject.trim() : subject))
-        : (subcategory.trim() || categoryLabel(category));
-      if (!title.trim()) throw new Error("请填写资料标题。");
-      if (!file && text.trim().length < 20) throw new Error("请上传文件，或粘贴至少一段学习资料文字。");
+      const hasAny = prompt.trim() || topic.trim() || selectedUnits.length > 0
+        || existingId || text.trim().length >= 20 || file;
+      if (!hasAny) {
+        throw new Error("至少填一项再生成：复习主题、已有资料、上传/粘贴资料，或在下方直接说你想复习什么。");
+      }
       if (file && file.size > 10 * 1024 * 1024) throw new Error("文件太大了（上限 10MB），请压缩或拆分后再传。");
-      setStage("reading");
       let sourceText = text.trim();
       let payload: { dataBase64: string; mimeType: string; name: string } | null = null;
       if (file) {
@@ -1069,75 +913,109 @@ function UploadPanel({ onCreated, initialCategory = "school", embedded = false }
           throw new Error("暂不支持这种文件格式。请上传 PDF、JPG/PNG 照片或 TXT/MD 文本。");
         }
       }
-      setStage("saving"); setStageNote("正在保存资料…");
-      const created = await api.createMaterial({
-        title: title.trim(), category, subcategory: subcategory.trim(), targetScore: targetScore.trim(),
-        examDate: examDate || null, subject: subj.slice(0, 40), level: level.trim(), sourceText, file: payload,
+      setStageNote("AI 正在理解你的需求并生成…");
+      return api.startReview({
+        prompt: prompt.trim(), topic: topic.trim(), units: selectedUnits,
+        category, subcategory: subcategory.trim(), difficulty,
+        questionCount: questionCount === "auto" ? null : Number(questionCount),
+        existingMaterialId: existingId ? Number(existingId) : null,
+        title: "", sourceText, file: payload,
       });
-      setStage("generating"); setStageNote("AI 正在生成复习指南与记忆卡片…");
-      try { await api.generateGuide({ materialId: created.id, replaceCards: false }); }
-      catch { /* material is saved; guide can be retried in detail view */ }
-      setStage("done"); setStageNote("资料已添加，正在打开…");
-      return created.id;
     },
-    onSuccess: (id) => {
-      qc.invalidateQueries();
-      window.setTimeout(() => onCreated(id), 500);
-    },
-    onError: (e) => { setError(errMsg(e)); setStage("error"); },
+    onSuccess: (r) => { qc.invalidateQueries(); go({ name: "material", id: r.id, tab: r.tab }); },
+    onError: (e) => { setError(errMsg(e)); setStageNote(""); },
   });
-
   const busy = submit.isPending;
-  const stageOrder: Exclude<UploadStage, "idle" | "error">[] = ["reading", "saving", "generating", "done"];
-  const stageIdx = stage === "idle" ? -1 : stage === "error" ? -1 : stageOrder.indexOf(stage);
+  const examples = [
+    "帮我复习 AP Bio 光合作用，出 10 道题",
+    "根据我上传的笔记做卡片",
+    "CET-4 高频词汇，只做卡片",
+  ];
 
   return (
-    <section aria-label="添加学习资料" className={embedded ? "" : "rounded-[var(--radius)] bg-[var(--surface)] p-5"}>
-      <h2 className="font-serif-cn flex items-center gap-2 text-xl font-bold">
-        <Upload className="h-5 w-5 text-[var(--teal)]" aria-hidden />添加学习资料
+    <section aria-label="开始复习" className="anim-pop rounded-[var(--radius)] bg-[var(--surface)] p-5">
+      <h2 className="font-serif-cn flex items-center gap-2 text-lg font-bold">
+        <Sparkles className="h-5 w-5 text-[var(--teal)]" aria-hidden />开始复习
       </h2>
-      <p className="mt-1 text-sm text-[var(--dim)]">支持 PDF、笔记照片（JPG/PNG）、TXT/MD，或直接粘贴文字。添加后自动生成复习指南与记忆卡片。</p>
+      <p className="mt-1 text-sm text-[var(--dim)]">下面每一项都是可选的，填任意一项就能生成。没有资料也可以，AI 会按主题或你的描述直接生成复习指南、卡片与练习。</p>
 
-      <div className="mt-4 space-y-4">
+      <form className="mt-4 space-y-4" onSubmit={(e) => { e.preventDefault(); setError(""); submit.mutate(); }}>
         <div>
-          <label htmlFor="mat-title" className="text-sm font-medium">资料标题</label>
-          <input id="mat-title" {...FIELDS.createMaterial.title} value={title} onChange={(e) => setTitle(e.target.value)}
-            placeholder="例如：生物 · 光合作用与呼吸作用" className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5" />
-        </div>
-        <CategoryPicker idPrefix="upload" category={category} setCategory={setCategory}
-          subcategory={subcategory} setSubcategory={setSubcategory}
-          targetScore={targetScore} setTargetScore={setTargetScore}
-          examDate={examDate} setExamDate={setExamDate} />
-        {category === "school" && (
-        <div>
-          <span className="text-sm font-medium" id="subject-label">科目</span>
-          <div className="mt-1.5 flex flex-wrap gap-2" role="group" aria-labelledby="subject-label">
-            {SUBJECTS.map((s) => (
-              <button key={s} type="button" onClick={() => setSubject(s)} aria-pressed={subject === s}
-                className={`rounded-full px-3.5 py-1.5 text-sm ${subject === s ? "bg-[var(--accent)] font-semibold text-[var(--on-accent)]" : "bg-[var(--surface2)] text-[var(--dim)]"}`}>{s}</button>
+          <span className="text-sm font-medium">考试 / 学习类别</span>
+          <div className="mt-1.5 flex flex-wrap gap-1.5" role="group" aria-label="考试 / 学习类别">
+            {CATEGORIES.map((c) => (
+              <button key={c.key} type="button" aria-pressed={category === c.key}
+                onClick={() => { setCategory(c.key); setSubcategory(""); setSelectedUnits([]); }}
+                className={`rounded-full px-3 py-1.5 text-[13px] ${category === c.key ? "bg-[var(--accent)] font-semibold text-[var(--on-accent)]" : "bg-[var(--surface2)] text-[var(--dim)]"}`}>
+                {c.label}
+              </button>
             ))}
           </div>
-          {subject === "其他" && (
-            <input aria-label="自定义科目" {...FIELDS.createMaterial.subject} value={customSubject} onChange={(e) => setCustomSubject(e.target.value)}
-              placeholder="填写科目名称" className="mt-2 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5" />
-          )}
         </div>
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div>
+            <label htmlFor="start-sub" className="text-sm font-medium">具体考试 / 科目 / 技能（可选）</label>
+            <input id="start-sub" value={subcategory} onChange={(e) => { setSubcategory(e.target.value); setSelectedUnits([]); }}
+              list="start-sub-options" placeholder={cat.subs[0] ? `例如：${cat.subs[0]}` : "填写具体考试或科目"}
+              className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5" />
+            <datalist id="start-sub-options">{cat.subs.map((x) => <option key={x} value={x} />)}</datalist>
+          </div>
+          <div>
+            <label htmlFor="start-topic" className="text-sm font-medium">复习主题（可选）</label>
+            <input id="start-topic" value={topic} onChange={(e) => setTopic(e.target.value)} maxLength={80}
+              placeholder="例如：光合作用 / 高频词汇 / 二次函数"
+              className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5" />
+          </div>
+        </div>
+
+        {units.length > 0 && (
+          <div>
+            <span className="text-sm font-medium">按官方单元选范围（可选，可多选）</span>
+            <p className="mt-0.5 text-xs text-[var(--dim)]">单元依据官方大纲（如 College Board CED）；勾选后只按所选单元生成，也可以再补一个具体主题。</p>
+            <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="官方单元">
+              {units.map((unit, i) => {
+                const label = `${i + 1}. ${unit.zh}`;
+                const active = selectedUnits.includes(label);
+                return (
+                  <button key={label} type="button" aria-pressed={active} data-unit-en={`${i + 1}. ${unit.en}`}
+                    onClick={() => setSelectedUnits((prev) => active ? prev.filter((x) => x !== label) : [...prev, label])}
+                    className={`rounded-full px-3 py-1.5 text-[13px] ${active ? "bg-[var(--teal)] font-semibold text-white" : "bg-[var(--surface2)] text-[var(--dim)]"}`}>
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+            {selectedUnits.length > 0 && <p className="mt-1.5 text-xs text-[var(--teal)]">已选 {selectedUnits.length} 个单元</p>}
+          </div>
         )}
-        <div>
-          <label htmlFor="mat-level" className="text-sm font-medium">技能 / 单元 / 年级（可选）</label>
-          <input id="mat-level" {...FIELDS.createMaterial.level} value={level} onChange={(e) => setLevel(e.target.value)}
-            placeholder="例如：Unit 3 · 期末考试 / 听力篇章" className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5" />
-        </div>
-        <div>
-          <span className="text-sm font-medium">上传文件</span>
-          <input ref={fileRef} type="file" accept=".pdf,.txt,.md,image/jpeg,image/png" onChange={onFile}
+
+        {materials.length > 0 && (
+          <div>
+            <label htmlFor="start-existing" className="text-sm font-medium">已有资料（可选）</label>
+            <select id="start-existing" value={existingId} onChange={(e) => setExistingId(e.target.value)}
+              className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5">
+              <option value="">不选已有资料</option>
+              {materials.map((m) => (
+                <option key={m.id} value={m.id}>{categoryLabel(m.category)} · {m.subcategory || m.subject} · {m.title}</option>
+              ))}
+            </select>
+            <p className="mt-1 text-xs text-[var(--dim)]">共 {materials.length} 份资料可选；只选资料、不填其他项时直接打开它，不消耗 AI。</p>
+          </div>
+        )}
+
+        <div className="rounded-lg border border-dashed border-[var(--border)] bg-[var(--bg)] p-3">
+          <span className="text-sm font-medium">上传 / 粘贴资料（可选）</span>
+          <p className="mt-0.5 text-xs text-[var(--dim)]">不需要资料也可以生成。上传 PDF、笔记照片或粘贴文字，AI 会结合你的资料出指南、卡片和练习。</p>
+          <input ref={fileRef} type="file" accept=".pdf,.txt,.md,image/jpeg,image/png"
+            onChange={(e: ChangeEvent<HTMLInputElement>) => acceptFile(e.target.files?.[0] ?? null)}
             aria-label="选择学习资料文件" className="sr-only" />
           <button type="button" onClick={() => fileRef.current?.click()}
             onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
             onDragLeave={() => setDragOver(false)} onDrop={onDrop}
             aria-label={file ? `已选择文件 ${file.name}，点按更换，或把新文件拖到这里` : "选择或拖入 PDF、笔记照片或文本文件"}
-            className={`mt-1.5 flex w-full flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed px-3 py-5 text-sm transition-colors ${
-              dragOver ? "border-[var(--teal)] bg-[var(--teal-bg)] text-[var(--teal)]" : "border-[var(--border)] bg-[var(--bg)] text-[var(--dim)]"}`}>
+            className={`mt-2 flex w-full flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed px-3 py-4 text-sm transition-colors ${
+              dragOver ? "border-[var(--teal)] bg-[var(--teal-bg)] text-[var(--teal)]" : "border-[var(--border)] bg-[var(--surface)] text-[var(--dim)]"}`}>
             <FileText className="h-6 w-6" aria-hidden />
             <span className="font-medium text-[var(--text)]">{file ? file.name : dragOver ? "松开即可添加" : "把文件拖到这里，或点按选择"}</span>
             <span className="text-xs">{file ? `${(file.size / 1024).toFixed(0)} KB · 点按可更换` : "PDF / JPG / PNG / TXT / MD，最大 10MB"}</span>
@@ -1147,38 +1025,59 @@ function UploadPanel({ onCreated, initialCategory = "school", embedded = false }
               <X className="h-4 w-4" aria-hidden />移除文件
             </button>
           )}
-        </div>
-        <div>
-          <label htmlFor="mat-text" className="text-sm font-medium">或粘贴资料文字</label>
-          <textarea id="mat-text" {...FIELDS.createMaterial.sourceText} value={text} onChange={(e) => setText(e.target.value)} rows={5}
+          <label htmlFor="start-text" className="mt-3 block text-sm font-medium">或粘贴资料文字（可选）</label>
+          <textarea id="start-text" value={text} onChange={(e) => setText(e.target.value)} rows={4}
             placeholder="把课堂笔记、教材段落或复习提纲粘贴到这里…"
-            className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5" />
+            className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2.5" />
           <p className="mt-1 text-right text-xs text-[var(--dim)]">{text.trim().length} 字</p>
         </div>
 
-        {(busy || stage === "done") && (
-          <div className="rounded-lg bg-[var(--surface2)] px-4 py-3" role="status" aria-live="polite">
-            <ol className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm">
-              {stageOrder.map((s, i) => (
-                <li key={s} className={`inline-flex items-center gap-1 ${i < stageIdx || stage === "done" ? "text-[var(--teal)]" : i === stageIdx ? "font-semibold" : "text-[var(--dim)]"}`}>
-                  {i < stageIdx || stage === "done"
-                    ? <CheckCircle2 className="h-4 w-4" aria-hidden />
-                    : i === stageIdx
-                      ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-                      : <span className="inline-block h-4 w-4 rounded-full border border-current opacity-50" aria-hidden />}
-                  {STAGE_LABEL[s]}
-                </li>
-              ))}
-            </ol>
-            {stageNote && <p className="mt-1.5 text-sm text-[var(--dim)]">{stageNote}</p>}
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div>
+            <label htmlFor="start-count" className="text-sm font-medium">附带练习题量（可选）</label>
+            <select id="start-count" value={questionCount} onChange={(e) => setQuestionCount(e.target.value)}
+              className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5">
+              <option value="auto">自动（按你的描述决定）</option>
+              <option value={0}>不要练习题</option>
+              <option value={5}>5 题</option>
+              <option value={10}>10 题</option>
+            </select>
           </div>
-        )}
+          <div>
+            <label htmlFor="start-diff" className="text-sm font-medium">难度（可选）</label>
+            <select id="start-diff" value={difficulty} onChange={(e) => setDifficulty(e.target.value as typeof difficulty)}
+              className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5">
+              <option value="混合">混合</option><option value="基础">基础</option>
+              <option value="中等">中等</option><option value="挑战">挑战</option>
+            </select>
+          </div>
+        </div>
+
+        <div className="rounded-lg bg-[var(--teal-bg)] p-3">
+          <label htmlFor="start-chat" className="flex items-center gap-1.5 text-sm font-semibold">
+            <MessageSquare className="h-4 w-4 text-[var(--teal)]" aria-hidden />直接说你想干嘛
+          </label>
+          <textarea id="start-chat" value={prompt} onChange={(e) => setPrompt(e.target.value)} rows={2} maxLength={500}
+            placeholder="例如：帮我复习 AP Bio 光合作用，出 10 道题"
+            className="mt-2 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2.5" />
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {examples.map((ex) => (
+              <button key={ex} type="button" onClick={() => setPrompt(ex)}
+                className="rounded-full bg-[var(--surface)] px-3 py-1.5 text-[13px] text-[var(--dim)]">
+                {ex}
+              </button>
+            ))}
+          </div>
+          <p className="mt-2 text-xs text-[var(--dim)]">不用填上面的表单也可以，只在这里说一句就行；AI 会自己理解主题、题量和要指南、卡片还是练习。</p>
+        </div>
+
         {error && <ErrorNote text={error} />}
-        <button type="button" disabled={busy} onClick={() => { setError(""); submit.mutate(); }}
+        <button type="submit" disabled={busy}
           className="w-full rounded-full bg-[var(--accent)] py-3 font-semibold text-[var(--on-accent)] disabled:opacity-60">
-          {busy ? <Spinner label={stageNote || "处理中…"} /> : stage === "error" ? "重试添加" : "添加并生成复习资料"}
+          {busy ? <Spinner label={stageNote || "AI 正在生成…"} /> : "生成复习"}
         </button>
-      </div>
+        <p className="text-xs text-[var(--dim)]">免费使用，AI 每日额度有限：额度用完后当天 AI 生成不可用，次日自动恢复。AI 生成内容仅供参考，请与教材和老师要求核对。保存需要学习者档案，游客请先在「我的」创建档案。</p>
+      </form>
     </section>
   );
 }
@@ -5489,8 +5388,7 @@ function AccountView({ go }: { go: (v: View) => void }) {
     <div className="pt-6">
       <h1 className="font-serif-cn text-3xl font-bold">我的</h1>
       <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">
-        这里是「学习者档案 + PIN」，绑定当前浏览器（{data.viewerKind === "owner" ? "站长" : "本浏览器访客"}）；
-        用邮箱或 Google 登录后，档案与数据会跟随你的账号，换设备登录同一账号即可回到同一份数据。
+        {`这里是「学习者档案 + PIN」，绑定当前浏览器（${data.viewerKind === "owner" ? "站长" : "本浏览器访客"}）；用邮箱或 Google 登录后，档案与数据会跟随你的账号，换设备登录同一账号即可回到同一份数据。`}
       </p>
       {notice && <p className="mt-3 rounded-lg bg-[var(--teal-bg)] px-3 py-2 text-sm text-[var(--teal)]" role="status">{notice}</p>}
       {error && <div className="mt-3"><ErrorNote text={error} /></div>}

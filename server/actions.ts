@@ -993,6 +993,63 @@ async function requireAdmin(ctx: Ctx): Promise<ProfileRow> {
   return profile;
 }
 
+/* ---- Unified start-review: one form + chatbox ----
+ * Rule-parse the natural-language request first (question count, wants
+ * guide/cards/questions, exam hints, material reference), then ONE AI call
+ * both interprets the remaining intent (topic/subject) and generates the
+ * content — Groq free tier is 100 req/day, so no separate parse call. */
+function parseChatIntent(prompt: string) {
+  const p = prompt.trim();
+  const countMatch = p.match(/(\d{1,2})\s*(?:道|题|questions?|problems?)/i)
+    ?? p.match(/(?:出|来|做|give me|make)\s*(\d{1,2})\b/i);
+  const chatCount = countMatch ? Math.max(0, Math.min(20, Number(countMatch[1]))) : null;
+  const wantsQuestions = /题|练习|模拟考|测验|quiz|questions?|practice|mock exam/i.test(p);
+  const wantsCards = /卡片|记忆卡|flashcards?/i.test(p);
+  const wantsGuide = /指南|总结|整理|要点|study guide|summary|notes/i.test(p);
+  const refersMaterial = /上传|我的笔记|这份资料|这份笔记|根据资料|根据笔记|uploaded|my notes|this material/i.test(p);
+  const offTopic = /批改.*作文|作文批改|听力练习|口语练习|练听力|练口语|writing feedback|listening practice|speaking practice/i.test(p);
+  const hints: [RegExp, string, string][] = [
+    [/ap\s*bio|ap biology/i, "ap", "AP Biology"],
+    [/ap\s*calc|ap calculus/i, "ap", "AP Calculus AB"],
+    [/ap\s*chem|ap chemistry/i, "ap", "AP Chemistry"],
+    [/ap\s*physics/i, "ap", "AP Physics 1"],
+    [/apush|ap us history/i, "ap", "AP US History (APUSH)"],
+    [/ap\s*psych/i, "ap", "AP Psychology"],
+    [/ap\s*stat/i, "ap", "AP Statistics"],
+    [/\bap\b/i, "ap", ""],
+    [/toefl|托福/i, "toefl", ""],
+    [/ielts|雅思/i, "ielts", ""],
+    [/cet[-\s]?6|六级/i, "cet6", ""],
+    [/cet[-\s]?4|四级/i, "cet4", ""],
+    [/\bsat\b/i, "sat", ""],
+    [/\bact\b/i, "act", ""],
+    [/高考/, "gaokao", ""],
+    [/中考/, "zhongkao", ""],
+    [/考研/, "kaoyan", ""],
+    [/a[-\s]?level|gcse/i, "alevel", ""],
+    [/\bib\b/i, "ib", ""],
+  ];
+  const hint = hints.find(([re]) => re.test(p));
+  const stripped = p
+    .replace(/帮我|请|我想|我要|想要|复习|学习|一下|生成|做|出题|卡片|指南|练习|总结|please|help me|review|study|make|generate/gi, "")
+    .replace(/[\s，。、；：！？·,.!?;:'"“”‘’()（）《》/\\|_-]+/g, "");
+  return {
+    chatCount, wantsQuestions, wantsCards, wantsGuide, refersMaterial, offTopic,
+    hintCategory: hint?.[1] ?? null, hintSubcategory: hint?.[2] ?? "",
+    vague: p.length > 0 && stripped.length < 2,
+    mockExam: /模拟考|mock exam/i.test(p),
+  };
+}
+
+const startQuestionSchema = z.object({
+  qtype: z.enum(["choice", "truefalse", "fill", "short"]),
+  stem: z.string(), options: z.array(z.string()).max(4),
+  answerIndex: z.number().int().min(-1).max(3), answerText: z.string(),
+  acceptableAnswers: z.array(z.string()).max(6),
+  explanation: z.string(), mistakeAnalysis: z.string(),
+  topic: z.string(), difficulty: z.enum(["基础", "中等", "挑战"]),
+});
+
 export const Actions = {
 getDashboard: defineAction({
 description: "Returns materials, study stats, today's due flashcards, exam goal, weak topics, accuracy trend and recent sets.",
@@ -1515,6 +1572,216 @@ async handler(ctx, args) {
   }
   ctx.invalidateQueries();
   return { id: row.id, cardCount: result.flashcards.length, setId };
+},
+}),
+
+startReview: defineAction({
+description: "Unified start-review entry: topic, question count, existing material, uploaded/pasted material and a natural-language chatbox request are all optional (at least one required). Rule-parses the chatbox, then one AI call interprets intent and generates guide/cards/questions.",
+request: z.object({
+  prompt: z.string().trim().max(500).default(""),
+  topic: z.string().trim().max(80).default(""),
+  units: z.array(z.string().trim().min(1).max(120)).max(12).default([]),
+  category: categoryEnum.default("school"),
+  subcategory: z.string().trim().max(60).default(""),
+  difficulty: z.enum(["混合", "基础", "中等", "挑战"]).default("混合"),
+  questionCount: z.number().int().min(0).max(20).nullable().default(null),
+  existingMaterialId: z.number().int().nullable().default(null),
+  title: z.string().trim().max(120).default(""),
+  sourceText: z.string().max(60000).default(""),
+  file: z.object({
+    dataBase64: z.string().max(16_000_000),
+    mimeType: z.string().max(100),
+    name: z.string().max(200),
+  }).nullable().default(null),
+}),
+response: z.object({
+  id: z.number(), cardCount: z.number(), setId: z.number().nullable(),
+  tab: z.enum(["guide", "cards", "practice"]), message: z.string(),
+}),
+async handler(ctx, args) {
+  const profile = await requireProfile(ctx);
+  const db = ctx.db<typeof schema>();
+  const intent = parseChatIntent(args.prompt);
+  const hasNewSource = args.sourceText.trim().length >= 20 || !!args.file;
+  const hasAny = !!args.prompt || !!args.topic || args.units.length > 0
+    || args.existingMaterialId !== null || hasNewSource;
+  if (!hasAny) {
+    throw new Error("至少填一项再生成：复习主题、已有资料、上传/粘贴资料，或在下方直接说你想复习什么。");
+  }
+  if (intent.offTopic) {
+    throw new Error("听力、口语和作文批改在底部「听口」「写作」页练；这里可以生成复习指南、记忆卡片和练习题。想复习哪个主题？");
+  }
+  if (intent.refersMaterial && !hasNewSource && args.existingMaterialId === null) {
+    throw new Error("你提到了上传的笔记/资料，但还没有选已有资料或上传文件。请在上方选一份已有资料，或上传/粘贴资料后再生成。");
+  }
+  if (intent.vague && !args.topic && !args.units.length && !hasNewSource && args.existingMaterialId === null) {
+    throw new Error("想复习什么呢？可以这样说：「帮我复习 AP Bio 光合作用，出 10 道题」，或在上方填一个主题。");
+  }
+  const category = (intent.hintCategory ?? args.category) as typeof args.category;
+  const subcategory = args.subcategory || intent.hintSubcategory;
+  const onlyQuestions = intent.wantsQuestions && !intent.wantsCards && !intent.wantsGuide && !!args.prompt;
+  const onlyCards = intent.wantsCards && !intent.wantsQuestions && !intent.wantsGuide && !!args.prompt;
+  const wantsGuide = !onlyQuestions && !onlyCards;
+  const wantsCards = !onlyQuestions;
+  const questionCount = args.questionCount ?? intent.chatCount
+    ?? (onlyCards || (intent.wantsGuide && !intent.wantsQuestions && !!args.prompt) ? 0 : 5);
+
+  // Existing material only, nothing else asked: just open it, no AI call.
+  let material: MaterialRow | undefined;
+  if (args.existingMaterialId !== null && !hasNewSource) {
+    [material] = await db.select().from(schema.materials).where(eq(schema.materials.id, args.existingMaterialId));
+    if (!material || material.profileId !== profile.id) throw new Error("找不到这份资料，或它不属于当前档案。");
+    if (!args.prompt && !args.topic && !args.units.length && args.questionCount === null) {
+      const cards = await db.select().from(schema.flashcards).where(eq(schema.flashcards.materialId, material.id));
+      return { id: material.id, cardCount: cards.length, setId: null, tab: "guide" as const, message: `已打开《${material.title}》。` };
+    }
+  }
+
+  // New uploaded/pasted material: extract text and save first so an AI
+  // failure never loses the upload (guide can be retried in detail view).
+  if (hasNewSource) {
+    let sourceText = args.sourceText.trim();
+    const file = args.file;
+    if (sourceText.length < 20 && file && (file.mimeType === "image/jpeg" || file.mimeType === "image/png")) {
+      sourceText = (await ctx.inference.complete(
+        "请把这张学习资料照片中的全部文字准确转录出来，包括公式、定义和例题。保持原有结构，用换行分段。只输出转录内容，不要添加解释。",
+        { schema: z.string(), images: [{ dataBase64: file.dataBase64, mimeType: file.mimeType, filename: file.name }] },
+      )).trim();
+    }
+    if (file && file.mimeType === "application/pdf") {
+      try {
+        const bytes = Uint8Array.from(atob(file.dataBase64), (ch) => ch.charCodeAt(0));
+        const pdf = await getDocumentProxy(bytes);
+        const extracted = await extractText(pdf, { mergePages: true });
+        const pdfText = (Array.isArray(extracted.text) ? extracted.text.join("\n") : extracted.text).trim();
+        sourceText = [sourceText, pdfText].filter(Boolean).join("\n\n").slice(0, 60000);
+      } catch { /* length check below reports it */ }
+      if (sourceText.length < 20) {
+        throw new Error("这份 PDF 没有可提取的文字（可能是扫描件）。请把页面拍照上传，或粘贴文字内容。");
+      }
+    }
+    if (sourceText.length < 20) {
+      throw new Error("没有读到足够的文字内容。请粘贴资料文字，或上传清晰的笔记照片 / 带文字层的 PDF。");
+    }
+    const subject = (subcategory || CATEGORY_LABEL[category] || category).slice(0, 40);
+    const title = (args.title || args.topic || file?.name.replace(/\.[^.]+$/, "") || "我的复习资料").slice(0, 120);
+    const [row] = await db.insert(schema.materials).values({
+      profileId: profile.id, title, category, subcategory,
+      targetScore: "", examDate: null, subject,
+      level: args.difficulty === "混合" ? "" : args.difficulty, sourceText,
+      fileMime: file?.mimeType ?? null, fileName: file?.name ?? null,
+    }).returning();
+    if (!row) throw new Error("保存资料失败，请重试。");
+    material = row;
+    if (file) {
+      // Best-effort blob copy: text is already extracted, and R2 may be off.
+      try {
+        const bytes = Uint8Array.from(atob(file.dataBase64), (ch) => ch.charCodeAt(0));
+        const key = `materials/${row.id}/${file.name.replace(/[^\w.\-]+/g, "_")}`;
+        await ctx.blobs.put(key, bytes, { contentType: file.mimeType });
+        await db.update(schema.materials).set({ fileBlobKey: key }).where(eq(schema.materials.id, row.id));
+      } catch { /* extracted text is saved; original file copy is optional */ }
+    }
+  }
+
+  const subject = (subcategory || material?.subcategory || material?.subject || CATEGORY_LABEL[category] || category).slice(0, 40);
+  const focusLabel = args.topic || args.units.join("、") || material?.title || "";
+  const fullSchema = z.object({
+    interpretedTopic: z.string().max(80),
+    sourceText: z.string(),
+    summary: z.string(),
+    sections: z.array(z.object({
+      heading: z.string(), points: z.array(z.string()).min(1).max(8), example: z.string(),
+    })).max(8),
+    keyTerms: z.array(z.object({ term: z.string(), definition: z.string() })).max(16),
+    flashcards: z.array(z.object({ front: z.string(), back: z.string(), topic: z.string() })).max(20),
+    questions: z.array(startQuestionSchema).max(20),
+  });
+  const result = await ctx.inference.complete(
+    `${categoryContext({ category, subcategory, targetScore: material?.targetScore ?? "", subject })}\n` +
+    (args.prompt ? `学生的原话需求：「${args.prompt}」请先理解他想复习什么、想要指南/卡片/练习中的哪些，再按需求生成；interpretedTopic 填你理解的复习主题（简短）。\n` : `interpretedTopic 填复习主题。\n`) +
+    (focusLabel ? `复习主题/范围：「${focusLabel}」${args.units.length ? `，所选官方单元：${args.units.join("；")}，内容只覆盖这些单元` : ""}。\n` : "") +
+    `难度偏好：${args.difficulty}。\n` +
+    (material
+      ? `资料标题：${material.title}\n学习资料内容：\n${clip(material.sourceText)}\n请基于以上资料生成（不要编造资料之外的具体事实），sourceText 返回空字符串。\n`
+      : `学生没有现成资料。请按该考试大纲与常见考法生成：sourceText 为知识要点正文（分小节、含核心定义/公式/易错点/典型例题思路，800-2000 字），开头标注「AI 按主题生成，仅供参考，请与教材/老师要求核对」。\n`) +
+    (wantsGuide ? `生成 summary 总览、sections 分节复习指南（heading、points、example）、keyTerms 关键术语。\n` : `summary 返回空字符串，sections 与 keyTerms 返回空数组。\n`) +
+    (wantsCards ? `生成 flashcards 记忆卡片（front 问题、back 简洁答案、topic 知识点）。\n` : `flashcards 返回空数组。\n`) +
+    (questionCount > 0
+      ? `生成 questions 共 ${questionCount} 道练习题（混合题型：choice 给 4 个 options 且 answerIndex 为正确下标；truefalse options 为 ["正确","错误"]；fill/short 给 answerText 与 acceptableAnswers；explanation 讲解，mistakeAnalysis 常见错因，difficulty 用基础/中等/挑战）。\n`
+      : `questions 返回空数组。\n`) +
+    `不要编造具体真题出处；不确定的数据用约数并说明。`,
+    { schema: fullSchema, system: "你是一位耐心的全科学习导师，擅长理解学生的复习需求并按考试大纲整理复习材料。", timeout_secs: 150 },
+  );
+  const validQuestions = result.questions.filter((q) => {
+    if (q.qtype === "choice") return q.options.length === 4 && q.answerIndex >= 0 && q.answerIndex <= 3;
+    if (q.qtype === "truefalse") return q.answerIndex === 0 || q.answerIndex === 1;
+    return q.answerText.trim().length > 0;
+  });
+  if (questionCount > 0 && validQuestions.length < Math.max(1, Math.floor(questionCount / 2))) {
+    throw new Error("AI 生成的题目格式有问题，请再试一次。");
+  }
+
+  if (!material) {
+    const title = (result.interpretedTopic || focusLabel || "主题复习").slice(0, 120);
+    const [row] = await db.insert(schema.materials).values({
+      profileId: profile.id, title, category, subcategory,
+      targetScore: "", examDate: null, subject,
+      level: args.difficulty === "混合" ? "" : args.difficulty,
+      sourceText: (result.sourceText || result.summary).slice(0, 60000),
+    }).returning();
+    if (!row) throw new Error("保存资料失败，请重试。");
+    material = row;
+  }
+  if (wantsGuide && result.summary) {
+    await db.delete(schema.guides).where(eq(schema.guides.materialId, material.id));
+    await db.insert(schema.guides).values({
+      profileId: profile.id, materialId: material.id, summary: result.summary,
+      sectionsJson: JSON.stringify(result.sections), keyTermsJson: JSON.stringify(result.keyTerms),
+    });
+  }
+  const existingCards = await db.select().from(schema.flashcards).where(eq(schema.flashcards.materialId, material.id));
+  if (wantsCards && result.flashcards.length) {
+    if (onlyCards) await db.delete(schema.flashcards).where(eq(schema.flashcards.materialId, material.id));
+    if (onlyCards || existingCards.length === 0 || args.topic || args.prompt || hasNewSource) {
+      await db.insert(schema.flashcards).values(
+        result.flashcards.map((c) => ({ profileId: profile.id, materialId: material.id, ...c, dueAt: new Date() })),
+      );
+    }
+  }
+  let setId: number | null = null;
+  if (validQuestions.length) {
+    const [set] = await db.insert(schema.questionSets).values({
+      profileId: profile.id, materialId: material.id,
+      kind: intent.mockExam ? "exam" : "practice", category,
+      title: `${result.interpretedTopic || material.title} · ${intent.mockExam ? "模拟考试" : "练习"}`.slice(0, 120),
+      subject, timeLimitSec: intent.mockExam ? validQuestions.length * 120 : null,
+    }).returning();
+    if (set) {
+      setId = set.id;
+      await db.insert(schema.questions).values(validQuestions.map((q) => ({
+        profileId: profile.id, setId: set.id, stem: q.stem,
+        optionsJson: JSON.stringify(q.qtype === "truefalse" ? ["正确", "错误"] : q.qtype === "choice" ? q.options : []),
+        answerIndex: q.qtype === "fill" || q.qtype === "short" ? -1 : q.answerIndex,
+        qtype: q.qtype, answerText: q.answerText,
+        acceptableJson: JSON.stringify(q.acceptableAnswers),
+        explanation: q.explanation, mistakeAnalysis: q.mistakeAnalysis,
+        topic: q.topic, difficulty: q.difficulty,
+      })));
+    }
+  }
+  ctx.invalidateQueries();
+  const allCards = await db.select().from(schema.flashcards).where(eq(schema.flashcards.materialId, material.id));
+  const made = [
+    wantsGuide ? "复习指南" : "",
+    wantsCards ? `${result.flashcards.length} 张卡片` : "",
+    validQuestions.length ? `${validQuestions.length} 道练习题` : "",
+  ].filter(Boolean).join("、");
+  return {
+    id: material.id, cardCount: allCards.length, setId,
+    tab: (onlyQuestions ? "practice" : onlyCards ? "cards" : "guide") as "guide" | "cards" | "practice",
+    message: `已按「${result.interpretedTopic || material.title}」生成${made}。`,
+  };
 },
 }),
 
