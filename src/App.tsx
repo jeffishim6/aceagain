@@ -412,14 +412,14 @@ function Home({ data, loading, error, onRetry, go }: {
 
   return (
     <div className="pt-6">
-      <div className="anim-pop mb-7 overflow-hidden rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-5 py-5 text-[var(--text)] shadow-sm sm:mb-8">
+      <div className="anim-pop mb-7 overflow-hidden rounded-[var(--radius)] bg-gradient-to-br sm:mb-8 from-[#232946] via-[#5b2333] to-[#991b1b] px-5 py-5 text-white shadow-md">
         <div className="flex items-center gap-3">
-          <Logo size={60} />
+          <Logo size={60} onDark />
           <p className="font-serif-cn text-3xl font-bold tracking-tight" data-no-translate>AceAgain</p>
         </div>
-        <p className="mt-1 text-sm font-semibold text-[var(--coral)]">错过的题，再 Ace 一次</p>
-        <p className="mt-2 max-w-md text-sm leading-relaxed text-[var(--dim)]">上传资料或输入主题，AI 生成复习指南、记忆卡片与练习题，陪你把考试复习到位。</p>
-        <p className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-[var(--surface2)] px-3 py-1 text-xs font-semibold text-[var(--text)] ring-1 ring-[var(--border)]">
+        <p className="mt-1 text-sm font-medium text-white/90">错过的题，再 Ace 一次</p>
+        <p className="mt-2 max-w-md text-sm leading-relaxed text-white/85">上传资料或输入主题，AI 生成复习指南、记忆卡片与练习题，陪你把考试复习到位。</p>
+        <p className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold text-white ring-1 ring-white/30">
           <Sparkles className="h-3.5 w-3.5" aria-hidden />免费使用 · 每人每天 20 次 AI 生成
         </p>
       </div>
