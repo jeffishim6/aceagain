@@ -19,7 +19,7 @@ async function callAction(name: string, args: unknown): Promise<unknown> {
     method: "POST",
     headers: { "content-type": "application/json" },
     credentials: "same-origin",
-    body: JSON.stringify({ action: name, args: args ?? {} }),
+    body: JSON.stringify({ action: name, args: args ?? {}, uiLanguage: (window as unknown as { __uiLanguage?: string }).__uiLanguage ?? "zh-CN" }),
   });
   const data = (await res.json().catch(() => null)) as { error?: string } | null;
   if (!res.ok) {

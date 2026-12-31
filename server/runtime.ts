@@ -307,7 +307,7 @@ async function inferenceComplete<S extends z.ZodType>(
 
 /* ---------------- context factory ---------------- */
 
-export function createCtx(env: Env, origin: string, viewer: Viewer): Ctx {
+export function createCtx(env: Env, origin: string, viewer: Viewer, uiLanguage: "zh-CN" | "en" = "zh-CN"): Ctx {
   const db = drizzle(env.DB as never);
   return {
     env,
@@ -330,7 +330,9 @@ export function createCtx(env: Env, origin: string, viewer: Viewer): Ctx {
       },
     },
     inference: {
-      complete: (prompt, options) => inferenceComplete(env, prompt, options),
+      complete: (prompt, options) => inferenceComplete(env, uiLanguage === "en"
+        ? prompt + "\n\n[Output language: The student's interface language is English. Write all explanatory output in English — study guides, question stems/options for non-language subjects, explanations, error analysis, tutor replies, feedback and tips. Exceptions: language-learning material itself keeps its template language (listening scripts, speaking prompts and model answers, writing prompts, source passages, example sentences, and corrections of the student's own text stay in the language being practiced). Keep JSON keys and any enum values exactly as specified in the schema (e.g. difficulty values stay 基础/中等/挑战).]"
+        : prompt, options),
     },
     invalidateQueries() {
       /* The web client refetches via React Query after each mutation. */

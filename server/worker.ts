@@ -119,7 +119,7 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
 
     if (url.pathname === "/api/actions" && request.method === "POST") {
       const body = (await request.json().catch(() => null)) as
-        | { action?: string; args?: unknown }
+        | { action?: string; args?: unknown; uiLanguage?: string }
         | null;
       const name = body?.action ?? "";
       const def = (Actions as unknown as Record<string, ActionDef>)[name];
@@ -133,7 +133,7 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
           400, setCookie,
         );
       }
-      const ctx = createCtx(env, origin, viewer);
+      const ctx = createCtx(env, origin, viewer, body?.uiLanguage === "en" ? "en" : "zh-CN");
       const result = await def.handler(ctx, parsedArgs.data);
       const parsedResult = def.response.safeParse(result);
       if (!parsedResult.success) {

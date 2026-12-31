@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import type { Actions } from "../server/actions";
 import { api, type ApiResponse } from "./api";
+import { applyLanguage, initialLanguage, type UiLang } from "./i18n";
 
 setFailureNoticeText(() => "操作失败，请稍后重试。");
 const FIELDS = actionFields<typeof Actions>();
@@ -114,6 +115,31 @@ export function App() {
   const [shareTarget, setShareTarget] = useState<ShareTarget | null>(null);
   const dashboard = useQuery({ queryKey: ["dashboard"], queryFn: () => api.getDashboard({}) });
   const account = useQuery({ queryKey: ["account"], queryFn: () => api.getAccount({}) });
+  const [uiLang, setUiLang] = useState<UiLang>(() => initialLanguage());
+  useEffect(() => {
+    safeStorage.set("uiLanguage", uiLang);
+    (window as unknown as { __uiLanguage?: string }).__uiLanguage = uiLang;
+    document.documentElement.lang = uiLang;
+    let applying = false;
+    const run = () => { if (applying) return; applying = true; applyLanguage(uiLang); applying = false; };
+    run();
+    const obs = new MutationObserver(() => run());
+    obs.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["placeholder", "title", "aria-label"] });
+    return () => obs.disconnect();
+  }, [uiLang]);
+  const toggleLang = () => {
+    const next: UiLang = uiLang === "en" ? "zh-CN" : "en";
+    setUiLang(next);
+    const prof = account.data?.profiles.find((p) => p.id === account.data?.activeProfileId);
+    if (prof && prof.language !== next) {
+      api.updateProfile({
+        id: prof.id, name: prof.name, color: prof.color,
+        category: (prof.category as CategoryKey) ?? "school",
+        targetScore: prof.targetScore ?? "", examDate: prof.examDate ?? null,
+        language: next, privacy: { ...prof.privacy, defaultSharePermission: prof.privacy.defaultSharePermission as "view" | "copy" | "practice" },
+      }).then(() => qc.invalidateQueries({ queryKey: ["account"] })).catch(() => {});
+    }
+  };
   const go = (v: View) => { setView(v); window.scrollTo({ top: 0 }); };
   const activeProfile = account.data?.profiles.find((p) => p.id === account.data?.activeProfileId) ?? null;
   const googleRestored = useRef(false);
@@ -156,6 +182,11 @@ export function App() {
           </span>
         </button>
         <div className="flex shrink-0 gap-2">
+          <button type="button" onClick={toggleLang} data-no-translate
+            aria-label={uiLang === "en" ? "切换到中文" : "Switch to English"}
+            className="inline-flex items-center gap-1.5 rounded-full bg-[var(--surface)] px-3.5 py-2 text-sm font-semibold">
+            🌐 {uiLang === "en" ? "中文" : "English"}
+          </button>
           <button type="button" onClick={() => go({ name: "account" })} aria-label="分享中心与学习小组"
             className="inline-flex items-center gap-1.5 rounded-full bg-[var(--surface)] px-3.5 py-2 text-sm font-semibold">
             <Share2 className="h-4 w-4" aria-hidden />分享
