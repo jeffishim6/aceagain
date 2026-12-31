@@ -105,6 +105,23 @@ const daysUntil = (dateStr: string) => {
   return Math.round((target.getTime() - today.getTime()) / 86400000);
 };
 
+
+/** StudyBuddy logo: minimal flat indigo S-shaped page ribbon (inline SVG
+ * redraw of the chosen logo; transparent background, crisp at any size). */
+function Logo({ size = 36, onDark = false }: { size?: number; onDark?: boolean }) {
+  return (
+    <span className={`inline-flex shrink-0 items-center justify-center rounded-[22%] ${onDark ? "bg-white" : "bg-white ring-1 ring-[var(--border)]"}`}
+      style={{ width: size, height: size }} aria-hidden>
+      <svg viewBox="0 0 100 100" width={size * 0.82} height={size * 0.82} role="img" aria-label="StudyBuddy">
+        <path d="M73 27 C62 13 36 12 28.5 28 C21.5 43 38 48.5 52 53 C68 58 79 65 72.5 80 C66 94 38 95 25 80"
+          fill="none" stroke="#211c6e" strokeWidth="17" strokeLinecap="butt" />
+        <path d="M30 22 C24 38 34 46 48 51" fill="none" stroke="#ffffff" strokeWidth="2.4" />
+        <path d="M70 78 C76 63 66 56 54 51.5" fill="none" stroke="#ffffff" strokeWidth="2.4" />
+      </svg>
+    </span>
+  );
+}
+
 function Spinner({ label }: { label: string }) {
   return <span className="inline-flex items-center gap-2"><Loader2 className="h-4 w-4 animate-spin" aria-hidden />{label}</span>;
 }
@@ -170,7 +187,10 @@ export function App() {
     <ShareContext.Provider value={setShareTarget}>
     <div className="min-h-screen bg-[var(--bg)] text-[var(--text)]">
       <SafeAreaTopScrim backgroundColor="var(--bg)" />
-      <header className="mx-auto flex w-full max-w-3xl items-center justify-between gap-3 px-4 pt-4">
+      <header className="mx-auto flex w-full max-w-3xl items-center justify-between gap-2 px-4 pt-4">
+        <button type="button" onClick={() => go({ name: "home" })} aria-label="StudyBuddy 首页" className="shrink-0">
+          <Logo size={38} />
+        </button>
         <button type="button" onClick={() => go({ name: "account" })}
           aria-label={activeProfile ? `我的，当前档案 ${activeProfile.name}` : "我的，游客模式，创建或选择学习者档案"}
           className="flex min-w-0 items-center gap-2.5 rounded-full bg-[var(--surface)] py-1.5 pl-1.5 pr-4 text-left">
@@ -367,7 +387,10 @@ function Home({ data, loading, error, onRetry, go }: {
   return (
     <div className="pt-6">
       <div className="anim-pop overflow-hidden rounded-[var(--radius)] bg-gradient-to-br from-[#232946] via-[#0e7c7b] to-[#14b8a6] px-5 py-5 text-white shadow-md">
-        <p className="font-serif-cn text-3xl font-bold tracking-tight" data-no-translate>StudyBuddy</p>
+        <div className="flex items-center gap-3">
+          <Logo size={52} onDark />
+          <p className="font-serif-cn text-3xl font-bold tracking-tight" data-no-translate>StudyBuddy</p>
+        </div>
         <p className="mt-1 text-sm font-medium text-white/90">AI 智能学习与考试复习平台</p>
         <p className="mt-2 max-w-md text-sm leading-relaxed text-white/85">上传资料或输入主题，AI 生成复习指南、记忆卡片与练习题，陪你把考试复习到位。</p>
       </div>
