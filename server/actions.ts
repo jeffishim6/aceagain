@@ -3283,7 +3283,7 @@ async handler(ctx, args) {
     `【学习分享】${preview.kindLabel}《${title}》`,
     `来自学习者档案：${profile.name}｜权限：${permLabel}${expiresAt ? `｜有效期至 ${expiresAt.toLocaleDateString("zh-CN")}` : "｜长期有效"}`,
     `分享码：${code}`,
-    "打开 StudyBuddy →「我的」→ 输入分享码，即可预览" + (args.permission === "view" ? "。" : "并导入到自己的档案。"),
+    "打开 AceAgain →「我的」→ 输入分享码，即可预览" + (args.permission === "view" ? "。" : "并导入到自己的档案。"),
     "注：接收者打开本站网址后输入分享码即可；分享码只在本站内有效。",
     "", ...preview.lines.slice(0, 40),
   ].join("\n");

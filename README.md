@@ -1,8 +1,10 @@
-# StudyBuddy · AI 智能学习与考试复习平台
+# AceAgain · 错过的题，再 Ace 一次
+
+> Practice. Fix your misses. Ace it again.
 
 **在线使用：https://ai-study-platform.pages.dev**（免费使用，AI 每日额度有限）
 
-StudyBuddy 是面向所有科目与考试的 AI 学习复习平台，中英双语界面。核心想法很简单：把资料整理、理解、记忆和考试模拟放在一个地方，让复习更简单、高效、有针对性。
+AceAgain 是面向所有科目与考试的 AI 学习复习平台，中英双语界面。核心想法很简单：把资料整理、理解、记忆和考试模拟放在一个地方，让复习更简单、高效、有针对性。
 
 ## 怎么用
 

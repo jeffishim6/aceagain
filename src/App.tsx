@@ -107,17 +107,22 @@ const daysUntil = (dateStr: string) => {
 };
 
 
-/** StudyBuddy logo: minimal flat indigo S-shaped page ribbon (inline SVG
- * redraw of the chosen logo; transparent background, crisp at any size). */
+/** AceAgain logo: minimal red-gradient letter A (inline SVG,
+ * transparent background, crisp at any size). */
 function Logo({ size = 36, onDark = false }: { size?: number; onDark?: boolean }) {
   return (
     <span className={`inline-flex shrink-0 items-center justify-center rounded-[22%] ${onDark ? "bg-white" : "bg-white ring-1 ring-[var(--border)]"}`}
       style={{ width: size, height: size }} aria-hidden>
-      <svg viewBox="0 0 100 100" width={size * 0.82} height={size * 0.82} role="img" aria-label="StudyBuddy">
-        <path d="M73 27 C62 13 36 12 28.5 28 C21.5 43 38 48.5 52 53 C68 58 79 65 72.5 80 C66 94 38 95 25 80"
-          fill="none" stroke="#211c6e" strokeWidth="17" strokeLinecap="butt" />
-        <path d="M30 22 C24 38 34 46 48 51" fill="none" stroke="#ffffff" strokeWidth="2.4" />
-        <path d="M70 78 C76 63 66 56 54 51.5" fill="none" stroke="#ffffff" strokeWidth="2.4" />
+      <svg viewBox="0 0 100 100" width={size * 0.82} height={size * 0.82} role="img" aria-label="AceAgain">
+        <defs>
+          <linearGradient id="aceagain-a" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor="#ff6a4d" />
+            <stop offset="55%" stopColor="#e11d2e" />
+            <stop offset="100%" stopColor="#991b1b" />
+          </linearGradient>
+        </defs>
+        <path d="M27 85 L50 17 L73 85" fill="none" stroke="url(#aceagain-a)" strokeWidth="15" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M37.5 63 H62.5" fill="none" stroke="url(#aceagain-a)" strokeWidth="11" strokeLinecap="round" />
       </svg>
     </span>
   );
@@ -189,7 +194,7 @@ export function App() {
     <div className="min-h-screen bg-[var(--bg)] text-[var(--text)]">
       <SafeAreaTopScrim backgroundColor="var(--bg)" />
       <header className="mx-auto flex w-full max-w-3xl items-center justify-between gap-2 px-4 pt-4">
-        <button type="button" onClick={() => go({ name: "home" })} aria-label="StudyBuddy 首页" className="shrink-0">
+        <button type="button" onClick={() => go({ name: "home" })} aria-label="AceAgain 首页" className="shrink-0">
           <Logo size={30} />
         </button>
         <button type="button" onClick={() => go({ name: "account" })}
@@ -251,6 +256,13 @@ export function App() {
         <ShareDialog target={shareTarget} account={account.data} go={go}
           onClose={() => setShareTarget(null)} />
       )}
+      <footer className="mx-auto w-full max-w-3xl px-4 pb-28 text-center text-xs text-[var(--dim)]">
+        <p><span data-no-translate className="font-semibold">AceAgain</span> · 错过的题，再 Ace 一次</p>
+        <p className="mt-1.5 flex items-center justify-center gap-3">
+          <a href="/privacy.html" className="underline">隐私政策</a>
+          <a href="/terms.html" className="underline">服务条款</a>
+        </p>
+      </footer>
       <button type="button" onClick={() => setShowFeedback(true)} aria-label="反馈问题"
         className="anim-pop fixed bottom-24 right-4 z-30 inline-flex items-center gap-1.5 rounded-full bg-[var(--accent)] px-4 py-2.5 text-sm font-semibold text-[var(--on-accent)] shadow-lg">
         <MessageSquare className="h-4 w-4" aria-hidden />反馈
@@ -386,12 +398,12 @@ function Home({ data, loading, error, onRetry, go }: {
 
   return (
     <div className="pt-6">
-      <div className="anim-pop mb-7 overflow-hidden rounded-[var(--radius)] bg-gradient-to-br sm:mb-8 from-[#232946] via-[#0e7c7b] to-[#14b8a6] px-5 py-5 text-white shadow-md">
+      <div className="anim-pop mb-7 overflow-hidden rounded-[var(--radius)] bg-gradient-to-br sm:mb-8 from-[#232946] via-[#5b2333] to-[#991b1b] px-5 py-5 text-white shadow-md">
         <div className="flex items-center gap-3">
           <Logo size={60} onDark />
-          <p className="font-serif-cn text-3xl font-bold tracking-tight" data-no-translate>StudyBuddy</p>
+          <p className="font-serif-cn text-3xl font-bold tracking-tight" data-no-translate>AceAgain</p>
         </div>
-        <p className="mt-1 text-sm font-medium text-white/90">AI 智能学习与考试复习平台</p>
+        <p className="mt-1 text-sm font-medium text-white/90">错过的题，再 Ace 一次</p>
         <p className="mt-2 max-w-md text-sm leading-relaxed text-white/85">上传资料或输入主题，AI 生成复习指南、记忆卡片与练习题，陪你把考试复习到位。</p>
         <p className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold text-white ring-1 ring-white/30">
           <Sparkles className="h-3.5 w-3.5" aria-hidden />免费使用 · AI 每日额度有限
