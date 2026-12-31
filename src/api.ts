@@ -14,7 +14,22 @@ type ActionClient = {
   ) => Promise<z.output<(typeof Actions)[K]["response"]>>;
 };
 
+// The server binds profiles to a viewer_id cookie. Parallel first requests
+// without the cookie would each mint a different viewer id and the browser
+// would keep only the last one — leaving the profile bound to another id
+// and the UI stuck in guest mode. Initialize the cookie once, first.
+let cookieReady: Promise<void> | null = null;
+function ensureViewerCookie(): Promise<void> {
+  if (!cookieReady) {
+    cookieReady = fetch("/api/whoami", { credentials: "same-origin" })
+      .then(() => undefined)
+      .catch(() => undefined);
+  }
+  return cookieReady;
+}
+
 async function callAction(name: string, args: unknown): Promise<unknown> {
+  await ensureViewerCookie();
   const res = await fetch("/api/actions", {
     method: "POST",
     headers: { "content-type": "application/json" },
