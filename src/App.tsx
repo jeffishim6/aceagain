@@ -266,8 +266,15 @@ export function App() {
               )}
             </button>
           )}
+          {account.data?.isGuest && (
+            <button type="button" aria-label="登录或注册"
+              onClick={() => { go({ name: "account" }); setTimeout(() => document.getElementById("auth-card")?.scrollIntoView({ behavior: "smooth", block: "start" }), 350); }}
+              className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent)] px-4 py-2 text-sm font-bold text-[var(--on-accent)]">
+              登录
+            </button>
+          )}
           <button type="button" onClick={() => go({ name: "account" })} aria-label="分享中心与学习小组"
-            className="inline-flex items-center gap-1.5 rounded-full bg-[var(--surface)] px-3.5 py-2 text-sm font-semibold">
+            className="hidden items-center gap-1.5 rounded-full bg-[var(--surface)] px-3.5 py-2 text-sm font-semibold sm:inline-flex">
             <Share2 className="h-4 w-4" aria-hidden />分享
           </button>
           <button type="button" onClick={() => go({ name: "account" })} aria-label="我的账号与档案"
@@ -279,8 +286,8 @@ export function App() {
       {account.data?.isGuest && view.name !== "account" && (
         <div className="mx-auto w-full max-w-3xl px-4">
           <p className="mt-3 rounded-lg bg-[var(--amber-bg)] px-3 py-2 text-sm text-[var(--amber)]" role="status">
-            游客模式：可以浏览和体验，保存资料、答题记录、写作等数据前请先
-            <button type="button" onClick={() => go({ name: "account" })} className="font-bold underline">创建或选择学习者档案</button>。
+            游客模式可先体验；保存数据前请先
+            <button type="button" onClick={() => { go({ name: "account" }); setTimeout(() => document.getElementById("auth-card")?.scrollIntoView({ behavior: "smooth", block: "start" }), 350); }} className="font-bold underline">登录或创建档案</button>。
           </p>
         </div>
       )}
@@ -4849,8 +4856,8 @@ function SharePreviewView({ preview, onImport, importing, importLabel }: {
 
 /* ---- Email + password login UI ---- */
 
-function EmailSection({ active, onDone }: {
-  active: Profile | null; onDone: (msg: string) => void;
+function EmailSection({ active, onDone, embedded = false }: {
+  active: Profile | null; onDone: (msg: string) => void; embedded?: boolean;
 }) {
   const qc = useQueryClient();
   const [mode, setMode] = useState<"login" | "register">("login");
@@ -4916,11 +4923,7 @@ function EmailSection({ active, onDone }: {
     </div>
   );
 
-  return (
-    <section className="rounded-[var(--radius)] bg-[var(--surface)] p-5" aria-label="邮箱登录">
-      <h2 className="font-serif-cn flex items-center gap-2 text-lg font-bold">
-        <Mail className="h-5 w-5 text-[var(--teal)]" aria-hidden />邮箱登录
-      </h2>
+  const content = (<>
       {active?.email ? (
         <div className="mt-3">
           <div className="flex items-center gap-3">
@@ -4960,9 +4963,7 @@ function EmailSection({ active, onDone }: {
         </div>
       ) : (
         <div className="mt-3">
-          <p className="text-sm leading-relaxed text-[var(--dim)]">
-            没有 Google 账号也可以用邮箱注册：首次注册自动创建学习者档案，之后用同一邮箱和密码回到同一份数据，换设备也能登录。
-          </p>
+          <p className="text-sm leading-relaxed text-[var(--dim)]">用邮箱登录或注册，换设备也能回到同一份数据。</p>
           <div className="mt-3 grid grid-cols-2 gap-1 rounded-full bg-[var(--surface2)] p-1" role="tablist" aria-label="邮箱登录或注册">
             {(["login", "register"] as const).map((m) => (
               <button key={m} type="button" role="tab" aria-selected={mode === m}
@@ -5009,6 +5010,14 @@ function EmailSection({ active, onDone }: {
         </div>
       )}
       {error && <div className="mt-3"><ErrorNote text={error} /></div>}
+    </>);
+  if (embedded) return <div aria-label="邮箱登录">{content}</div>;
+  return (
+    <section className="rounded-[var(--radius)] bg-[var(--surface)] p-5" aria-label="邮箱登录">
+      <h2 className="font-serif-cn flex items-center gap-2 text-lg font-bold">
+        <Mail className="h-5 w-5 text-[var(--teal)]" aria-hidden />邮箱登录
+      </h2>
+      {content}
     </section>
   );
 }
@@ -5051,31 +5060,17 @@ function loadGisScript(): Promise<void> {
   });
 }
 
-function GoogleSection({ account, active, onDone }: {
-  account: Account; active: Profile | null; onDone: (msg: string) => void;
+function GoogleSection({ account, active, onDone, embedded = false }: {
+  account: Account; active: Profile | null; onDone: (msg: string) => void; embedded?: boolean;
 }) {
   const qc = useQueryClient();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [clientIdInput, setClientIdInput] = useState(account.google.clientId ?? "");
   const [mergeId, setMergeId] = useState<string>("");
   const [mergePin, setMergePin] = useState("");
-  const [showConfig, setShowConfig] = useState(false);
   const [sandboxBlocked] = useState(googleLoginBlocked);
   const mergeCandidates = account.profiles.filter((p) => !p.googleEmail);
 
-  const saveClientId = useMutation({
-    mutationFn: () => api.setGoogleClientId({ clientId: clientIdInput.trim() }),
-    onSuccess: (r) => {
-      qc.invalidateQueries({ queryKey: ["account"] });
-      onDone(!r.configured
-        ? "已清除 Google 登录配置。"
-        : sandboxBlocked
-          ? "Google Client ID 已保存。若登录仍失败，请确认本站域名已加入 Google Cloud 的 Authorized JavaScript origins。"
-          : "Google Client ID 已保存，Google 登录按钮已启用。");
-    },
-    onError: (e) => setError(errMsg(e)),
-  });
   const logout = useMutation({
     mutationFn: () => api.googleLogout({ token: safeStorage.get("googleSessionToken") ?? "" }),
     onSuccess: () => {
@@ -5141,11 +5136,7 @@ function GoogleSection({ account, active, onDone }: {
     }
   };
 
-  return (
-    <section className="rounded-[var(--radius)] bg-[var(--surface)] p-5" aria-label="Google 登录">
-      <h2 className="font-serif-cn flex items-center gap-2 text-lg font-bold">
-        <ShieldCheck className="h-5 w-5 text-[var(--teal)]" aria-hidden />Google 登录
-      </h2>
+  const content = (<>
       {active?.googleEmail ? (
         <div className="mt-3">
           <div className="flex items-center gap-3">
@@ -5175,10 +5166,7 @@ function GoogleSection({ account, active, onDone }: {
         </div>
       ) : (
         <div className="mt-3">
-          <p className="text-sm leading-relaxed text-[var(--dim)]">
-            用 Google 账号登录后，首次会自动创建学习者档案并导入姓名、头像与邮箱；之后同一账号回到同一份数据。
-            只申请 openid、email、profile 最小权限，绝不收集 Google 密码，ID token 由服务端验签。
-          </p>
+          <p className="text-sm leading-relaxed text-[var(--dim)]">首次登录自动创建档案；不收集 Google 密码。</p>
           {mergeCandidates.length > 0 && account.google.configured && !sandboxBlocked && (
             <div className="mt-3 grid gap-2 sm:grid-cols-2">
               <div>
@@ -5226,55 +5214,39 @@ function GoogleSection({ account, active, onDone }: {
       )}
       {error && <div className="mt-3"><ErrorNote text={error} /></div>}
 
-      <button type="button" aria-expanded={showConfig} onClick={() => setShowConfig((v) => !v)}
-        className="mt-4 text-sm font-medium text-[var(--teal)]">
-        {showConfig ? "收起配置说明" : "Google 登录配置说明（站长）"}
-      </button>
-      {showConfig && (
-        <div className="mt-2 space-y-3 rounded-lg bg-[var(--surface2)] p-4 text-sm leading-relaxed">
-          <p>
-            本站部署在 Cloudflare Pages 上，有真实域名，Google 登录可以真正启用：把本站的完整 origin
-            （形如 https://ai-study-platform.pages.dev，不带路径）填入 Google Cloud 该 OAuth Client 的
-            Authorized JavaScript origins 即可。这里采用 Google Identity Services 的 ID token 流程：
-            浏览器向 Google 取得 ID token，服务端验证签名、issuer、audience、expiry 与 nonce 后创建会话。
-            Google Cloud 侧需要完成：
-          </p>
-          <ol className="list-decimal space-y-1.5 pl-5">
-            <li>打开 Google Cloud Console → APIs &amp; Services → OAuth consent screen，应用类型选 External，只勾选 openid、email、profile。</li>
-            <li>Credentials → Create credentials → OAuth client ID → Web application。</li>
-            <li>
-              Authorized JavaScript origins：填入本站的 origin（形如 https://ai-study-platform.pages.dev，
-              或你绑定的自定义域名 https://你的域名），不要带路径、不要带末尾斜杠。本地开发可另加 http://localhost:8788。
-            </li>
-            <li>
-              Authorized redirect URIs：ID token 流程不需要；将来公开网站改用授权码流程时填
-              https://你的域名/api/auth/callback/google。
-            </li>
-            <li>把生成的 Client ID（形如 xxxx.apps.googleusercontent.com，公开标识、不是密钥）设置到 Cloudflare Pages 的环境变量 GOOGLE_CLIENT_ID 并重新部署；站长也可以在下方保存到数据库。</li>
-            <li>
-              Client Secret 绝不能填进前端或发在聊天里。本站的 ID token 流程不需要 Client Secret；
-              服务端密钥只有 AI_API_KEY 与 AUTH_SECRET，通过 Cloudflare 的 Secret 环境变量配置。
-            </li>
-          </ol>
-          {account.google.canConfigure ? (
-            <div>
-              <label htmlFor="google-client-id" className="font-medium">Google OAuth Client ID（公开标识）</label>
-              <div className="mt-1 flex gap-2">
-                <input id="google-client-id" {...FIELDS.setGoogleClientId.clientId} value={clientIdInput} onChange={(e) => setClientIdInput(e.target.value)}
-                  placeholder="xxxx.apps.googleusercontent.com" autoComplete="off"
-                  className="min-w-0 flex-1 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5" />
-                <button type="button" disabled={saveClientId.isPending} onClick={() => saveClientId.mutate()}
-                  className="shrink-0 rounded-full bg-[var(--accent)] px-4 py-2.5 font-semibold text-[var(--on-accent)] disabled:opacity-60">
-                  {saveClientId.isPending ? "保存中…" : "保存配置"}
-                </button>
-              </div>
-              <p className="mt-1 text-xs text-[var(--dim)]">清空后保存可停用 Google 登录。不要把 Client Secret 填到这里。</p>
-            </div>
-          ) : (
-            <p className="text-[var(--dim)]">Client ID 由站长通过 Cloudflare 环境变量 GOOGLE_CLIENT_ID 配置，普通访客不能修改。</p>
-          )}
-        </div>
-      )}
+    </>);
+  if (embedded) return <div aria-label="Google 登录">{content}</div>;
+  return (
+    <section className="rounded-[var(--radius)] bg-[var(--surface)] p-5" aria-label="Google 登录">
+      <h2 className="font-serif-cn flex items-center gap-2 text-lg font-bold">
+        <ShieldCheck className="h-5 w-5 text-[var(--teal)]" aria-hidden />Google 登录
+      </h2>
+      {content}
+    </section>
+  );
+}
+
+function AuthCard({ account, active, onDone }: {
+  account: Account; active: Profile | null; onDone: (msg: string) => void;
+}) {
+  const loggedIn = !!(active?.email || active?.googleEmail);
+  return (
+    <section id="auth-card" className="scroll-mt-4 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-5" aria-label="登录或注册">
+      <h2 className="font-serif-cn text-lg font-bold">{loggedIn ? "账号登录" : "登录 / 注册"}</h2>
+      <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">
+        {loggedIn
+          ? "登录后档案与数据跟随账号，换设备登录同一账号即可回到同一份数据。"
+          : "游客可先体验；登录后保存数据，换设备也能继续。"}
+      </p>
+      <div className="mt-4">
+        <GoogleSection account={account} active={active} onDone={onDone} embedded />
+      </div>
+      <div className="my-5 flex items-center gap-3" aria-hidden>
+        <span className="h-px flex-1 bg-[var(--border)]" />
+        <span className="text-xs font-semibold text-[var(--dim)]">或</span>
+        <span className="h-px flex-1 bg-[var(--border)]" />
+      </div>
+      <EmailSection active={active} onDone={onDone} embedded />
     </section>
   );
 }
@@ -5490,9 +5462,7 @@ function AccountView({ go }: { go: (v: View) => void }) {
           )}
         </section>
 
-        <EmailSection active={active} onDone={done} />
-
-        <GoogleSection account={data} active={active} onDone={done} />
+        <AuthCard account={data} active={active} onDone={done} />
 
         <FeedbackAdminSection isAdmin={!!data.isAdmin} />
 
@@ -6361,7 +6331,7 @@ function DataSection({ profile, onDone, onFail }: {
       </div>
       <p className="mt-3 text-sm text-[var(--dim)]">
         删除当前档案及全部数据：在上方档案列表中点「删除档案」，输入昵称{profile.hasPin ? "与 PIN" : ""}二次确认。
-        {profile.googleEmail ? "解除 Google 绑定在上方 Google 登录区。" : ""}
+        {profile.googleEmail ? "解除 Google 绑定在上方登录卡片里。" : ""}
       </p>
     </section>
   );
