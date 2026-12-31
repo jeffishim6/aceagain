@@ -157,6 +157,9 @@ export function App() {
     safeStorage.set("uiLanguage", uiLang);
     (window as unknown as { __uiLanguage?: string }).__uiLanguage = uiLang;
     document.documentElement.lang = uiLang;
+    document.title = uiLang === "en"
+      ? "AceAgain · Practice. Fix your misses. Ace it again."
+      : "AceAgain · 错过的题，再 Ace 一次";
     let applying = false;
     const run = () => { if (applying) return; applying = true; applyLanguage(uiLang); applying = false; };
     run();
