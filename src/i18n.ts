@@ -8,6 +8,9 @@
 export type UiLang = "zh-CN" | "en";
 
 export const EN: Record<string, string> = {
+  "当前档案还没有资料。可以先去首页添加资料，或用「按主题生成」直接生成一份，再回来绑定提问。": "No materials in this profile yet. Add one on Home, or use Generate by topic to create one, then come back and bind it.",
+  "AI 智能学习与考试复习平台": "AI Study & Exam Review Platform",
+  "上传资料或输入主题，AI 生成复习指南、记忆卡片与练习题，陪你把考试复习到位。": "Upload your material or enter a topic — AI builds your study guide, flashcards, and practice questions to get you exam-ready.",
   // account intro (whole segments, no half-translated mix)
   "这里是「学习者档案 + PIN」，绑定当前浏览器（": "This is your learner profile + PIN, bound to this browser (",
   "）；用邮箱或 Google 登录后，档案与数据会跟随你的账号，换设备登录同一账号即可回到同一份数据。": "). Sign in with email or Google and your profile and data follow your account — sign in with the same account on another device to get everything back.",
@@ -655,6 +658,7 @@ export const EN: Record<string, string> = {
 };
 
 const PATTERNS: [RegExp, string][] = [
+  [/^共 (\d+) 份资料可选，选一份后导师会结合它回答。$/, "$1 materials available — pick one and the tutor will answer using it."],
   [/^目标 (.+)$/, "Target $1"],
   [/^卡片 (\d+)$/, "$1 cards"],
   [/^卡片 (\d+) · (\d+)到期$/, "$1 cards · $2 due"],

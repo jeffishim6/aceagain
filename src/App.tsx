@@ -366,8 +366,11 @@ function Home({ data, loading, error, onRetry, go }: {
 
   return (
     <div className="pt-6">
-      <p className="text-sm font-semibold tracking-wide text-[var(--teal)]">StudyBuddy · AI 智能学习与考试复习平台</p>
-      <p className="mt-1 text-sm text-[var(--dim)]">上传笔记、教材或 PDF，AI 帮你整理成复习指南、记忆卡片和练习题；没有资料也可以按主题直接生成。</p>
+      <div className="anim-pop overflow-hidden rounded-[var(--radius)] bg-gradient-to-br from-[#232946] via-[#0e7c7b] to-[#14b8a6] px-5 py-5 text-white shadow-md">
+        <p className="font-serif-cn text-3xl font-bold tracking-tight" data-no-translate>StudyBuddy</p>
+        <p className="mt-1 text-sm font-medium text-white/90">AI 智能学习与考试复习平台</p>
+        <p className="mt-2 max-w-md text-sm leading-relaxed text-white/85">上传资料或输入主题，AI 生成复习指南、记忆卡片与练习题，陪你把考试复习到位。</p>
+      </div>
       <h1 className="font-serif-cn mt-1 text-3xl font-bold leading-tight">今天复习什么？</h1>
 
       {data.materials.length === 0 ? (
@@ -2096,6 +2099,11 @@ function Tutor({ materials }: { materials: Dashboard["materials"] }) {
           <option value="">不绑定资料，自由提问</option>
           {materials.map((m) => <option key={m.id} value={m.id}>{categoryLabel(m.category)} · {m.subcategory || m.subject} · {m.title}</option>)}
         </select>
+        {materials.length === 0 ? (
+          <p className="mt-1.5 text-xs text-[var(--dim)]">当前档案还没有资料。可以先去首页添加资料，或用「按主题生成」直接生成一份，再回来绑定提问。</p>
+        ) : (
+          <p className="mt-1.5 text-xs text-[var(--dim)]">共 {materials.length} 份资料可选，选一份后导师会结合它回答。</p>
+        )}
         {boundMaterial && (
           <p className="mt-1.5 text-xs text-[var(--teal)]">已绑定《{boundMaterial.title}》，回答会尽量引用资料依据。</p>
         )}
