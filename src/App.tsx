@@ -225,7 +225,16 @@ export function App() {
           <button type="button" onClick={() => setTheme(theme === "dark" ? "light" : "dark")} data-no-translate
             aria-label={theme === "dark" ? (uiLang === "en" ? "Switch to light background" : "切换到白色背景") : (uiLang === "en" ? "Switch to dark background" : "切换到深色背景")}
             className="inline-flex items-center rounded-full bg-[var(--surface)] px-3 py-2 text-sm font-semibold">
-            {theme === "dark" ? "☀️" : "🌙"}
+            {theme === "dark" ? (
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden>
+                <circle cx="12" cy="12" r="4" fill="currentColor" stroke="none" />
+                <path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5 5l1.6 1.6M17.4 17.4L19 19M19 5l-1.6 1.6M6.6 17.4L5 19" />
+              </svg>
+            ) : (
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+                <path d="M20.6 14.2A8.8 8.8 0 0 1 9.8 3.4a.7.7 0 0 0-.9-.9 10.2 10.2 0 1 0 12.6 12.6.7.7 0 0 0-.9-.9Z" />
+              </svg>
+            )}
           </button>
           <button type="button" onClick={toggleLang} data-no-translate
             aria-label={uiLang === "en" ? "切换到中文" : "Switch to English"}
