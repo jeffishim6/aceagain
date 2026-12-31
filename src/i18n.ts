@@ -232,6 +232,8 @@ export const EN: Record<string, string> = {
   "反馈总数": "Feedback total", "反馈未读": "Unread feedback", "今日 AI 调用": "AI calls today",
   "管理员身份由服务端按登录邮箱校验（ADMIN_EMAILS），用管理员邮箱登录即生效。": "Admin access is verified server-side by sign-in email (ADMIN_EMAILS).",
   "切换到深色背景": "Switch to dark background", "切换到白色背景": "Switch to light background",
+  "头像颜色": "Avatar color", "自定义颜色": "Custom color", "自定义头像颜色": "Custom avatar color",
+  "点色板或自定义取色，头像首字母底色会随之变化，保存后生效。": "Pick from the palette or choose a custom color; your avatar initial background updates and applies after saving.",
   "今日已用": "Used today", "次，剩余": ", remaining", "管理员不限次": "Admin: unlimited",
   "。额度用完后当天 AI 生成不可用，次日自动恢复；热门主题可能直接复用缓存、不消耗额度。AI 生成内容仅供参考，请与教材和老师要求核对。保存需要学习者档案，游客请先在「我的」创建档案。": ". Once the daily quota is used up, AI generation pauses until tomorrow; hot topics may reuse cached content without using quota. AI content is for reference only. Saving needs a learner profile — guests, create one under Me first.",
   "上传笔记、教材或 PDF，AI 帮你整理成复习指南、记忆卡片和练习题；没有资料也可以按主题直接生成。": "Upload notes, textbook pages, or a PDF — AI turns them into a study guide, flashcards, and practice questions. No material? Generate by topic instead.",

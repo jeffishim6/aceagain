@@ -4556,7 +4556,7 @@ const SHARE_KIND_LABEL_CLIENT: Record<string, string> = {
   material: "学习资料", guide: "复习指南", cards: "记忆卡片组", set: "练习/模拟考试",
   listening: "听力练习", writing: "写作题目/批改", progress: "学习进度报告",
 };
-const PROFILE_COLORS = ["#111111", "#404040", "#737373", "#c81e1e", "#262626", "#525252", "#991b1b", "#a3a3a3"];
+const PROFILE_COLORS = ["#111111", "#c81e1e", "#e8590c", "#f08c00", "#2f9e44", "#0e7c7b", "#1971c2", "#5b4bc4", "#a61e4d", "#868e96"];
 
 function Avatar({ profile, size = 40 }: { profile: Profile | null; size?: number }) {
   if (profile?.googleAvatarUrl) {
@@ -5648,12 +5648,23 @@ function ProfileFields({ idPrefix, name, setName, color, setColor, category, set
           <span className="text-sm font-medium" id={`${idPrefix}-color-label`}>头像颜色</span>
           <div className="mt-1.5 flex flex-wrap gap-1.5" role="group" aria-labelledby={`${idPrefix}-color-label`}>
             {PROFILE_COLORS.map((c) => (
-              <button key={c} type="button" aria-label={`头像颜色 ${c}`} aria-pressed={color === c}
+              <button key={c} type="button" aria-label={`头像颜色 ${c}`} aria-pressed={color.toLowerCase() === c}
                 onClick={() => setColor(c)}
-                className={`h-9 w-9 rounded-full ${color === c ? "ring-2 ring-[var(--teal)] ring-offset-2 ring-offset-[var(--surface)]" : ""}`}
+                className={`h-9 w-9 rounded-full ${color.toLowerCase() === c ? "ring-2 ring-[var(--text)] ring-offset-2 ring-offset-[var(--surface)]" : ""}`}
                 style={{ backgroundColor: c }} />
             ))}
+            <label className="inline-flex items-center gap-1.5 text-xs text-[var(--dim)]">
+              自定义颜色
+              <input type="color" aria-label="自定义头像颜色" value={/^#[0-9a-fA-F]{6}$/.test(color) ? color : "#111111"}
+                onChange={(e) => setColor(e.target.value)}
+                className="h-9 w-11 cursor-pointer rounded-lg border border-[var(--border)] bg-[var(--surface)] p-0.5" />
+            </label>
+            <span aria-hidden className="inline-flex h-9 w-9 items-center justify-center rounded-full text-sm font-bold text-white"
+              style={{ backgroundColor: color }}>
+              {(name.trim()[0] ?? "A").toUpperCase()}
+            </span>
           </div>
+          <p className="mt-1 text-xs text-[var(--dim)]">点色板或自定义取色，头像首字母底色会随之变化，保存后生效。</p>
         </div>
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
