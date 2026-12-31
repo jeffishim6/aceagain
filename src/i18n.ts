@@ -228,7 +228,7 @@ export const EN: Record<string, string> = {
   "隐私政策": "Privacy Policy", "服务条款": "Terms of Service",
   "免费使用 · 每人每天 20 次 AI 生成": "Free to use · 20 AI generations/day per person",
   "强制重新生成（不使用热门主题缓存，消耗 AI 额度）": "Force regenerate (skip hot-topic cache, uses AI quota)",
-  "管理员专区": "Admin", "档案数": "Profiles", "资料数": "Materials", "题集数": "Question sets",
+  "管理员专区": "Admin", "管理员专区（反馈收件箱）": "Admin (feedback inbox)", "档案数": "Profiles", "资料数": "Materials", "题集数": "Question sets",
   "反馈总数": "Feedback total", "反馈未读": "Unread feedback", "今日 AI 调用": "AI calls today",
   "管理员身份由服务端按登录邮箱校验（ADMIN_EMAILS），用管理员邮箱登录即生效。": "Admin access is verified server-side by sign-in email (ADMIN_EMAILS).",
   "切换到深色背景": "Switch to dark background", "切换到白色背景": "Switch to light background",

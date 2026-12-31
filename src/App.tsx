@@ -143,6 +143,10 @@ export function App() {
   const [showFeedback, setShowFeedback] = useState(false);
   const dashboard = useQuery({ queryKey: ["dashboard"], queryFn: () => api.getDashboard({}) });
   const account = useQuery({ queryKey: ["account"], queryFn: () => api.getAccount({}) });
+  const adminOverview = useQuery({
+    queryKey: ["adminOverview"], queryFn: () => api.getAdminOverview({}),
+    enabled: !!account.data?.isAdmin,
+  });
   const [uiLang, setUiLang] = useState<UiLang>(() => initialLanguage());
   const [theme, setTheme] = useState<"light" | "dark">(() => {
     const saved = safeStorage.get("uiTheme");
@@ -244,6 +248,24 @@ export function App() {
             className="inline-flex items-center gap-1.5 rounded-full bg-[var(--surface)] px-3.5 py-2 text-sm font-semibold">
             🌐 {uiLang === "en" ? "中文" : "English"}
           </button>
+          {account.data?.isAdmin && (
+            <button type="button" aria-label="管理员专区（反馈收件箱）"
+              onClick={() => {
+                go({ name: "account" });
+                setTimeout(() => document.getElementById("admin-section")?.scrollIntoView({ behavior: "smooth", block: "start" }), 350);
+              }}
+              className="relative inline-flex items-center rounded-full bg-[var(--surface)] px-3 py-2 text-sm font-semibold">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <path d="M3 13.5V6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v7.5" />
+                <path d="M3 13.5h5l1.5 2h5L16 13.5h5V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4.5Z" />
+              </svg>
+              {(adminOverview.data?.feedbackUnread ?? 0) > 0 && (
+                <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#c81e1e] px-1 text-[10px] font-bold leading-none text-white">
+                  {adminOverview.data!.feedbackUnread > 99 ? "99+" : adminOverview.data!.feedbackUnread}
+                </span>
+              )}
+            </button>
+          )}
           <button type="button" onClick={() => go({ name: "account" })} aria-label="分享中心与学习小组"
             className="inline-flex items-center gap-1.5 rounded-full bg-[var(--surface)] px-3.5 py-2 text-sm font-semibold">
             <Share2 className="h-4 w-4" aria-hidden />分享
@@ -5346,7 +5368,7 @@ function FeedbackAdminSection({ isAdmin }: { isAdmin: boolean }) {
   if (!isAdmin) return null;
   const items = list.data?.items ?? [];
   return (
-    <section className="rounded-[var(--radius)] bg-[var(--surface)] p-5" aria-label="管理员专区">
+    <section id="admin-section" className="scroll-mt-4 rounded-[var(--radius)] bg-[var(--surface)] p-5" aria-label="管理员专区">
       <h2 className="font-serif-cn text-lg font-bold">管理员专区</h2>
       <p className="mt-1 text-xs text-[var(--dim)]">管理员身份由服务端按登录邮箱校验（ADMIN_EMAILS），用管理员邮箱登录即生效。</p>
       {overview.data && (
