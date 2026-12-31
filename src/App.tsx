@@ -893,7 +893,7 @@ function StartPanel({ materials, go, initialCategory = "school" }: {
       if (!hasAny) {
         throw new Error("至少填一项再生成：复习主题、已有资料、上传/粘贴资料，或在下方直接说你想复习什么。");
       }
-      if (file && file.size > 10 * 1024 * 1024) throw new Error("文件太大了（上限 10MB），请压缩或拆分后再传。");
+      if (file && file.size > 25 * 1024 * 1024) throw new Error("文件太大了（上限 25MB），请压缩或拆分后再传。");
       let sourceText = text.trim();
       let payload: { dataBase64: string; mimeType: string; name: string } | null = null;
       if (file) {
@@ -1018,7 +1018,7 @@ function StartPanel({ materials, go, initialCategory = "school" }: {
               dragOver ? "border-[var(--teal)] bg-[var(--teal-bg)] text-[var(--teal)]" : "border-[var(--border)] bg-[var(--surface)] text-[var(--dim)]"}`}>
             <FileText className="h-6 w-6" aria-hidden />
             <span className="font-medium text-[var(--text)]">{file ? file.name : dragOver ? "松开即可添加" : "把文件拖到这里，或点按选择"}</span>
-            <span className="text-xs">{file ? `${(file.size / 1024).toFixed(0)} KB · 点按可更换` : "PDF / JPG / PNG / TXT / MD，最大 10MB"}</span>
+            <span className="text-xs">{file ? `${(file.size / 1024).toFixed(0)} KB · 点按可更换` : "PDF / JPG / PNG / TXT / MD，最大 25MB"}</span>
           </button>
           {file && (
             <button type="button" onClick={() => acceptFile(null)} className="mt-1 inline-flex items-center gap-1 text-sm text-[var(--coral)]">
@@ -2855,6 +2855,7 @@ function ListeningUpload({ category, subcategory, onCreated }: { category: Categ
   const create = useMutation({
     mutationFn: async () => {
       if (!file) throw new Error("请选择音频文件。");
+      if (file.size > 25 * 1024 * 1024) throw new Error("音频文件太大了（上限 25MB），请压缩或剪辑后再传。");
       if (!title.trim()) throw new Error("请填写听力标题。");
       const { dataBase64, mimeType } = await fileToBase64(file);
       return api.createListeningUpload({
@@ -2877,7 +2878,7 @@ function ListeningUpload({ category, subcategory, onCreated }: { category: Categ
           placeholder="例如：CET-4 2024 年 6 月听力" className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5" />
       </div>
       <div>
-        <label htmlFor="up-lis-file" className="text-sm font-medium">音频文件（mp3 / m4a / wav）</label>
+        <label htmlFor="up-lis-file" className="text-sm font-medium">音频文件（mp3 / m4a / wav，最大 25MB）</label>
         <input id="up-lis-file" type="file" accept="audio/*" aria-label="选择音频文件"
           onChange={(e: ChangeEvent<HTMLInputElement>) => setFile(e.target.files?.[0] ?? null)}
           className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5" />
@@ -3773,7 +3774,7 @@ function WritingView({ materialId, materials, go }: {
   });
   const extract = useMutation({
     mutationFn: async (file: File) => {
-      if (file.size > 10 * 1024 * 1024) throw new Error("文件太大了（上限 10MB），请压缩或拆分后再传。");
+      if (file.size > 25 * 1024 * 1024) throw new Error("文件太大了（上限 25MB），请压缩或拆分后再传。");
       const isText = file.type.startsWith("text/") || /\.(txt|md)$/i.test(file.name);
       if (isText) return { text: (await file.text()).trim(), kind: "text" };
       const mime = file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf") ? "application/pdf" : file.type;
@@ -5201,40 +5202,6 @@ function GoogleSection({ account, active, onDone }: {
   );
 }
 
-/* ---- GitHub + Cloudflare public deployment ---- */
-
-function DeploySection() {
-  const [open, setOpen] = useState(false);
-  return (
-    <section className="rounded-[var(--radius)] bg-[var(--surface)] p-5" aria-label="GitHub 与 Cloudflare 部署">
-      <h2 className="font-serif-cn flex items-center gap-2 text-lg font-bold">
-        <Share2 className="h-5 w-5 text-[var(--teal)]" aria-hidden />GitHub + Cloudflare 公开部署
-      </h2>
-      <p className="mt-2 text-sm leading-relaxed text-[var(--dim)]">
-        平台已整理出可独立部署的完整项目代码（cloudflare-app 文件夹，可直接作为 GitHub 仓库
-        ai-study-platform 的根目录推送）：前端用 Cloudflare Pages 托管，后端跑在 Pages Functions（Workers），
-        数据存 Cloudflare D1，上传文件与录音存 R2，AI 通过环境变量接入任意 OpenAI 兼容接口。
-        当前状态：导出包已准备好，尚未推送到 GitHub 或部署到 Cloudflare；完成下面步骤部署成公开网站后，
-        页面有真实域名，Google 登录即可真正启用。当前 Space 的功能与数据不受影响。
-      </p>
-      <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)}
-        className="mt-3 text-sm font-medium text-[var(--teal)]">
-        {open ? "收起部署步骤" : "查看部署步骤"}
-      </button>
-      {open && (
-        <ol className="mt-2 list-decimal space-y-1.5 rounded-lg bg-[var(--surface2)] p-4 pl-9 text-sm leading-relaxed">
-          <li>把 cloudflare-app 的全部内容推送到 GitHub 仓库 jeffishim6/ai-study-platform 的 main 分支（不要提交 .dev.vars、数据库文件或任何密钥）。</li>
-          <li>Cloudflare 控制台创建 D1 数据库 ai-study-platform-db 与 R2 存储桶 ai-study-platform-files，并对 D1 执行 migrations 里的建表 SQL。</li>
-          <li>Pages 项目连接该 GitHub 仓库：构建命令 npm run build，输出目录 dist；绑定 D1（变量名 DB）与 R2（变量名 FILES）。</li>
-          <li>在 Pages 环境变量中设置：GOOGLE_CLIENT_ID（公开标识）、AI_MODEL；以 Secret 方式设置 AI_API_KEY 与 AUTH_SECRET。密钥绝不写进代码或仓库。</li>
-          <li>部署后得到 https://ai-study-platform.pages.dev 形式的地址；把这个完整 origin（不带路径）填入 Google Cloud 该 OAuth Client 的 Authorized JavaScript origins，Google 登录即可使用。</li>
-          <li>详细步骤、环境变量表与故障排查见项目根目录的 README.md。</li>
-        </ol>
-      )}
-    </section>
-  );
-}
-
 /* ---- Account page ---- */
 
 
@@ -5435,7 +5402,6 @@ function AccountView({ go }: { go: (v: View) => void }) {
 
         <FeedbackAdminSection active={active} />
 
-        <DeploySection />
 
         <ProfileList account={data} active={active} go={go} onDone={done} onFail={fail} />
         {active && <EditProfileForm key={active.id} profile={active} onDone={done} onFail={fail} />}

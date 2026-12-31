@@ -1297,7 +1297,7 @@ request: z.object({
       level: z.string().trim().max(40).default(""),
       sourceText: z.string().max(60000).default(""),
 file: z.object({
-dataBase64: z.string().max(16_000_000),
+dataBase64: z.string().max(36_000_000),
 mimeType: z.string().max(100),
 name: z.string().max(200),
 }).nullable().default(null),
@@ -1589,7 +1589,7 @@ request: z.object({
   title: z.string().trim().max(120).default(""),
   sourceText: z.string().max(60000).default(""),
   file: z.object({
-    dataBase64: z.string().max(16_000_000),
+    dataBase64: z.string().max(36_000_000),
     mimeType: z.string().max(100),
     name: z.string().max(200),
   }).nullable().default(null),
@@ -2226,7 +2226,7 @@ subcategory: z.string().trim().max(60).default(""),
 transcript: z.string().max(30000).default(""),
 count: z.number().int().min(3).max(10).default(5),
 audio: z.object({
-dataBase64: z.string().max(24_000_000),
+dataBase64: z.string().max(36_000_000),
 mimeType: z.string().max(100),
 name: z.string().max(200),
 }),
@@ -2473,7 +2473,7 @@ transcriptSource: z.enum(["recognition", "manual"]).default("manual"),
 durationSec: z.number().int().min(0).max(3600).default(0),
 saveAudio: z.boolean().default(true),
 audio: z.object({
-dataBase64: z.string().max(24_000_000),
+dataBase64: z.string().max(36_000_000),
 mimeType: z.string().max(100),
 name: z.string().max(200),
 }).nullable().default(null),
@@ -2631,7 +2631,7 @@ extractWritingText: defineAction({
 description: "Extracts editable text from an uploaded essay photo (AI vision OCR), PDF (text layer) or text file so the student can review and correct it before grading.",
 request: z.object({
 file: z.object({
-dataBase64: z.string().max(16_000_000),
+dataBase64: z.string().max(36_000_000),
 mimeType: z.string().max(100),
 name: z.string().max(200),
 }),
