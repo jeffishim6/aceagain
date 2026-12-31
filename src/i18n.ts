@@ -8,6 +8,19 @@
 export type UiLang = "zh-CN" | "en";
 
 export const EN: Record<string, string> = {
+  // account intro (whole segments, no half-translated mix)
+  "这里是「学习者档案 + PIN」，绑定当前浏览器（": "This is your learner profile + PIN, bound to this browser (",
+  "）；用邮箱或 Google 登录后，档案与数据会跟随你的账号，换设备登录同一账号即可回到同一份数据。": "). Sign in with email or Google and your profile and data follow your account — sign in with the same account on another device to get everything back.",
+  "未设置目标考试": "No target exam set", "设置目标考试": "Set a target exam",
+  // topic generation + brand
+  "按主题生成": "Generate by topic", "按主题生成复习": "Generate review by topic",
+  "不用先有资料：选考试、填主题，AI 按大纲生成知识要点、复习指南、记忆卡片和练习题。": "No material needed: pick an exam, enter a topic, and AI generates key points, a study guide, flashcards, and practice questions from the syllabus.",
+  "复习主题": "Review topic", "例如：光合作用 / 高频词汇 / 二次函数": "e.g. Photosynthesis / High-frequency vocabulary / Quadratic functions",
+  "不要练习题": "No questions", "5 题": "5 questions", "10 题": "10 questions",
+  "生成复习材料": "Generate study material", "AI 正在按主题生成…": "AI is generating from your topic…",
+  "AI 生成内容仅供参考，请与教材和老师要求核对。保存需要学习者档案，游客请先在「我的」创建档案。": "AI-generated content is for reference only — check it against your textbook and teacher's requirements. Saving needs a learner profile; guests, please create one under Me first.",
+  "StudyBuddy · AI 智能学习与考试复习平台": "StudyBuddy · AI Study & Exam Review",
+  "上传笔记、教材或 PDF，AI 帮你整理成复习指南、记忆卡片和练习题；没有资料也可以按主题直接生成。": "Upload notes, textbook pages, or a PDF — AI turns them into a study guide, flashcards, and practice questions. No material? Generate by topic instead.",
   // composite-label terms (placeholders / chips / datalist options)
   "词汇": "Vocabulary", "校园生活": "Campus life", "期末考试": "Final exam",
   "听力篇章": "Listening passage", "校园选课": "Course selection",

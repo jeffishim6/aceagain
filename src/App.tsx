@@ -56,6 +56,10 @@ const CATEGORIES: { key: CategoryKey; label: string; subs: string[]; targetHint:
 ];
 const categoryOf = (key: string) => CATEGORIES.find((c) => c.key === key) ?? CATEGORIES[0]!;
 const categoryLabel = (key: string) => categoryOf(key).label;
+/** Profile card label: default "school" with no target/date means the user
+ * never picked a target exam — say so instead of showing "School Courses". */
+const profileCategoryLabel = (p: { category: string; targetScore?: string; examDate?: string | null }) =>
+  p.category === "school" && !p.targetScore && !p.examDate ? "未设置目标考试" : categoryLabel(p.category);
 
 const errMsg = (e: unknown) => (e instanceof Error && e.message ? e.message : "操作失败，请重试。");
 
@@ -177,7 +181,7 @@ export function App() {
             </span>
             <span className="block truncate text-xs leading-tight text-[var(--dim)]">
               {activeProfile
-                ? `${categoryLabel(activeProfile.category)}${activeProfile.targetScore ? ` · 目标 ${activeProfile.targetScore}` : ""}`
+                ? `${profileCategoryLabel(activeProfile)}${activeProfile.targetScore ? ` · 目标 ${activeProfile.targetScore}` : ""}`
                 : "点此创建档案"}
             </span>
           </span>
@@ -326,6 +330,7 @@ function Home({ data, loading, error, onRetry, go }: {
   data?: Dashboard; loading: boolean; error: string | null; onRetry: () => void; go: (v: View) => void;
 }) {
   const [showUpload, setShowUpload] = useState(false);
+  const [showTopic, setShowTopic] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
   const [subjectFilter, setSubjectFilter] = useState("全部");
   const [search, setSearch] = useState("");
@@ -361,12 +366,14 @@ function Home({ data, loading, error, onRetry, go }: {
 
   return (
     <div className="pt-6">
-      <p className="text-sm text-[var(--dim)]">上传笔记、教材或 PDF，AI 帮你整理成复习指南、记忆卡片和练习题。</p>
+      <p className="text-sm font-semibold tracking-wide text-[var(--teal)]">StudyBuddy · AI 智能学习与考试复习平台</p>
+      <p className="mt-1 text-sm text-[var(--dim)]">上传笔记、教材或 PDF，AI 帮你整理成复习指南、记忆卡片和练习题；没有资料也可以按主题直接生成。</p>
       <h1 className="font-serif-cn mt-1 text-3xl font-bold leading-tight">今天复习什么？</h1>
 
       {data.materials.length === 0 ? (
         <div className="mt-6">
           <ExamGoalCard data={data} />
+          <div className="mt-4"><TopicPanel onCreated={(id) => go({ name: "material", id })} /></div>
           <div className="mt-4"><UploadPanel onCreated={(id) => go({ name: "material", id })} /></div>
           <div className="mt-6 grid grid-cols-3 gap-3 text-center text-xs text-[var(--dim)]">
             {[{ Icon: Sparkles, t: "生成复习指南" }, { Icon: Layers, t: "间隔重复卡片" }, { Icon: Target, t: "练习与模拟考" }].map(({ Icon, t }) => (
@@ -451,11 +458,18 @@ function Home({ data, loading, error, onRetry, go }: {
 
           <div className="mt-8 flex items-center justify-between">
             <h2 className="font-serif-cn text-xl font-bold">{categoryFilter === "all" ? "我的资料" : `${categoryLabel(categoryFilter)}资料`}</h2>
-            <button type="button" onClick={() => setShowUpload((s) => !s)} aria-expanded={showUpload}
-              className="inline-flex items-center gap-1 rounded-full bg-[var(--accent)] px-4 py-2 text-sm font-semibold text-[var(--on-accent)]">
-              <Plus className="h-4 w-4" aria-hidden />添加资料
-            </button>
+            <span className="flex gap-2">
+              <button type="button" onClick={() => setShowTopic((s) => !s)} aria-expanded={showTopic}
+                className="inline-flex items-center gap-1 rounded-full bg-[var(--teal)] px-4 py-2 text-sm font-semibold text-white">
+                <Sparkles className="h-4 w-4" aria-hidden />按主题生成
+              </button>
+              <button type="button" onClick={() => setShowUpload((s) => !s)} aria-expanded={showUpload}
+                className="inline-flex items-center gap-1 rounded-full bg-[var(--accent)] px-4 py-2 text-sm font-semibold text-[var(--on-accent)]">
+                <Plus className="h-4 w-4" aria-hidden />添加资料
+              </button>
+            </span>
           </div>
+          {showTopic && <div className="mt-4"><TopicPanel initialCategory={categoryFilter === "all" ? "school" : (categoryFilter as CategoryKey)} onCreated={(id) => go({ name: "material", id })} /></div>}
           {showUpload && <div className="mt-4"><UploadPanel key={categoryFilter} initialCategory={categoryFilter === "all" ? "school" : (categoryFilter as CategoryKey)} onCreated={(id) => go({ name: "material", id })} /></div>}
 
           <div className="relative mt-4">
@@ -815,6 +829,83 @@ type UploadStage = "idle" | "reading" | "saving" | "generating" | "done" | "erro
 const STAGE_LABEL: Record<Exclude<UploadStage, "idle" | "error">, string> = {
   reading: "读取文件内容", saving: "保存资料", generating: "AI 生成复习指南与卡片", done: "完成",
 };
+
+
+function TopicPanel({ onCreated, initialCategory = "school" }: { onCreated: (id: number) => void; initialCategory?: CategoryKey }) {
+  const qc = useQueryClient();
+  const [category, setCategory] = useState<CategoryKey>(initialCategory);
+  const [subcategory, setSubcategory] = useState("");
+  const [topic, setTopic] = useState("");
+  const [difficulty, setDifficulty] = useState<"混合" | "基础" | "中等" | "挑战">("混合");
+  const [questionCount, setQuestionCount] = useState(5);
+  const [error, setError] = useState("");
+  const cat = categoryOf(category);
+  const submit = useMutation({
+    mutationFn: () => api.generateTopicMaterial({
+      category, subcategory: subcategory.trim(), topic: topic.trim(), difficulty, questionCount, targetScore: "",
+    }),
+    onSuccess: (r) => { qc.invalidateQueries(); onCreated(r.id); },
+    onError: (e) => setError(errMsg(e)),
+  });
+  return (
+    <section aria-label="按主题生成复习" className="rounded-[var(--radius)] bg-[var(--surface)] p-5">
+      <h2 className="font-serif-cn flex items-center gap-2 text-lg font-bold">
+        <Sparkles className="h-5 w-5 text-[var(--teal)]" aria-hidden />按主题生成复习
+      </h2>
+      <p className="mt-1 text-sm text-[var(--dim)]">不用先有资料：选考试、填主题，AI 按大纲生成知识要点、复习指南、记忆卡片和练习题。</p>
+      <form className="mt-4 space-y-3" onSubmit={(e) => { e.preventDefault(); setError(""); submit.mutate(); }}>
+        <div>
+          <span className="text-sm font-medium">考试 / 学习类别</span>
+          <div className="mt-1.5 flex flex-wrap gap-1.5" role="group" aria-label="考试 / 学习类别">
+            {CATEGORIES.map((c) => (
+              <button key={c.key} type="button" aria-pressed={category === c.key}
+                onClick={() => { setCategory(c.key); setSubcategory(""); }}
+                className={`rounded-full px-3 py-1.5 text-[13px] ${category === c.key ? "bg-[var(--accent)] font-semibold text-[var(--on-accent)]" : "bg-[var(--surface2)] text-[var(--dim)]"}`}>
+                {c.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div>
+            <label htmlFor="topic-sub" className="text-sm font-medium">具体考试 / 科目 / 技能</label>
+            <input id="topic-sub" value={subcategory} onChange={(e) => setSubcategory(e.target.value)}
+              list="topic-sub-options" placeholder={cat.subs[0] ? `例如：${cat.subs[0]}` : "填写具体考试或科目"}
+              className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5" />
+            <datalist id="topic-sub-options">{cat.subs.map((x) => <option key={x} value={x} />)}</datalist>
+          </div>
+          <div>
+            <label htmlFor="topic-name" className="text-sm font-medium">复习主题</label>
+            <input id="topic-name" value={topic} onChange={(e) => setTopic(e.target.value)} required maxLength={80}
+              placeholder="例如：光合作用 / 高频词汇 / 二次函数"
+              className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5" />
+          </div>
+          <div>
+            <label htmlFor="topic-diff" className="text-sm font-medium">难度</label>
+            <select id="topic-diff" value={difficulty} onChange={(e) => setDifficulty(e.target.value as typeof difficulty)}
+              className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5">
+              <option value="混合">混合</option><option value="基础">基础</option>
+              <option value="中等">中等</option><option value="挑战">挑战</option>
+            </select>
+          </div>
+          <div>
+            <label htmlFor="topic-count" className="text-sm font-medium">附带练习题量</label>
+            <select id="topic-count" value={questionCount} onChange={(e) => setQuestionCount(Number(e.target.value))}
+              className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5">
+              <option value={0}>不要练习题</option><option value={5}>5 题</option><option value={10}>10 题</option>
+            </select>
+          </div>
+        </div>
+        {error && <ErrorNote text={error} />}
+        <button type="submit" disabled={submit.isPending || topic.trim().length < 2}
+          className="w-full rounded-full bg-[var(--accent)] py-3 font-semibold text-[var(--on-accent)] disabled:opacity-50">
+          {submit.isPending ? <Spinner label="AI 正在按主题生成…" /> : "生成复习材料"}
+        </button>
+        <p className="text-xs text-[var(--dim)]">AI 生成内容仅供参考，请与教材和老师要求核对。保存需要学习者档案，游客请先在「我的」创建档案。</p>
+      </form>
+    </section>
+  );
+}
 
 function UploadPanel({ onCreated, initialCategory = "school" }: { onCreated: (id: number) => void; initialCategory?: CategoryKey }) {
   const qc = useQueryClient();
@@ -2610,6 +2701,7 @@ function ListeningPanel({ materialId, listeningId, materials, go }: {
   const [error, setError] = useState("");
   const [activeId, setActiveId] = useState<number | null>(listeningId ?? null);
   const [showUpload, setShowUpload] = useState(false);
+  const [showTopic, setShowTopic] = useState(false);
 
   const list = useQuery({ queryKey: ["listening-list"], queryFn: () => api.listListening({}) });
   const gen = useMutation({
@@ -5302,12 +5394,18 @@ function AccountView({ go }: { go: (v: View) => void }) {
               <div className="min-w-0 flex-1">
                 <p className="truncate text-lg font-bold">{active.name}</p>
                 <p className="truncate text-sm text-[var(--dim)]">
-                  {categoryLabel(active.category)}
+                  {profileCategoryLabel(active)}
                   {active.targetScore ? ` · 目标 ${active.targetScore}` : ""}
                   {active.examDate ? ` · ${active.examDate} 考试` : ""}
                   {active.hasPin ? " · 已设 PIN" : ""}
                   {active.email ? ` · 邮箱 ${active.email}` : ""}{active.googleEmail ? ` · Google ${active.googleEmail}` : ""}
                 </p>
+                {profileCategoryLabel(active) === "未设置目标考试" && (
+                  <button type="button" className="mt-1 text-sm font-semibold text-[var(--teal)] underline"
+                    onClick={() => document.getElementById("edit-profile-category")?.scrollIntoView({ behavior: "smooth", block: "center" })}>
+                    设置目标考试
+                  </button>
+                )}
               </div>
               <LockButton onDone={done} onFail={fail} />
             </div>
@@ -5428,7 +5526,7 @@ function ProfileList({ account, active, go, onDone, onFail }: {
                     {p.isDefault && <span className="ml-2 text-xs text-[var(--dim)]">默认档案</span>}
                   </p>
                   <p className="truncate text-sm text-[var(--dim)]">
-                    {categoryLabel(p.category)}{p.targetScore ? ` · 目标 ${p.targetScore}` : ""}
+                    {profileCategoryLabel(p)}{p.targetScore ? ` · 目标 ${p.targetScore}` : ""}
                     {p.examDate ? ` · ${p.examDate} 考试` : ""}
                     {p.hasPin ? " · PIN 保护" : ""}{p.email ? ` · 邮箱 ${p.email}` : ""}{p.googleEmail ? ` · Google ${p.googleEmail}` : ""}
                   </p>

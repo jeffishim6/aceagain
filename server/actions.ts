@@ -1434,6 +1434,87 @@ return { cardCount: cards.length};
 },
 }),
 
+generateTopicMaterial: defineAction({
+description: "Generates a study material from just a topic (no upload needed): AI writes syllabus-aligned key points, a study guide, flashcards and optional practice questions, saved as a material.",
+request: z.object({
+  category: categoryEnum.default("school"),
+  subcategory: z.string().trim().max(60).default(""),
+  topic: z.string().trim().min(2, "请填写想复习的主题").max(80),
+  difficulty: z.enum(["混合", "基础", "中等", "挑战"]).default("混合"),
+  questionCount: z.number().int().min(0).max(10).default(5),
+  targetScore: z.string().trim().max(30).default(""),
+}),
+response: z.object({ id: z.number(), cardCount: z.number(), setId: z.number().nullable() }),
+async handler(ctx, args) {
+  const profile = await requireProfile(ctx);
+  const db = ctx.db<typeof schema>();
+  const subject = (args.subcategory || CATEGORY_LABEL[args.category] || args.category).slice(0, 40);
+  const topicSchema = z.object({
+    sourceText: z.string().min(200),
+    summary: z.string(),
+    sections: z.array(z.object({
+      heading: z.string(), points: z.array(z.string()).min(1).max(8), example: z.string(),
+    })).min(2).max(8),
+    keyTerms: z.array(z.object({ term: z.string(), definition: z.string() })).max(16),
+    flashcards: z.array(z.object({ front: z.string(), back: z.string(), topic: z.string() })).min(4).max(20),
+    questions: z.array(z.object({
+      qtype: z.enum(["choice", "truefalse", "fill", "short"]),
+      stem: z.string(), options: z.array(z.string()).max(4),
+      answerIndex: z.number().int().min(-1).max(3), answerText: z.string(),
+      acceptableAnswers: z.array(z.string()).max(6),
+      explanation: z.string(), mistakeAnalysis: z.string(),
+      topic: z.string(), difficulty: z.enum(["基础", "中等", "挑战"]),
+    })).max(10),
+  });
+  const result = await ctx.inference.complete(
+    `${categoryContext({ category: args.category, subcategory: args.subcategory, targetScore: args.targetScore, subject })}\n` +
+    `学生想直接按主题复习，没有现成资料。主题：「${args.topic}」${args.subcategory ? `（${args.subcategory}）` : ""}，难度偏好：${args.difficulty}。\n\n` +
+    `请按该考试的大纲与常见考法，生成一份可直接复习的材料：\n` +
+    `1. sourceText：该主题的知识要点正文（分小节、含核心定义/公式/易错点/典型例题思路，800-2000 字），开头标注「AI 按主题生成，仅供参考，请与教材/老师要求核对」。\n` +
+    `2. summary 总览；sections 分节复习指南（heading、points、example）；keyTerms 关键术语；flashcards 记忆卡片（front 问题、back 简洁答案、topic 知识点）。\n` +
+    (args.questionCount > 0
+      ? `3. questions：${args.questionCount} 道练习题（混合题型，choice 给 4 个 options 且 answerIndex 为正确下标，fill/short 给 answerText 与 acceptableAnswers，explanation 讲解，mistakeAnalysis 常见错因，difficulty 用基础/中等/挑战）。\n`
+      : `3. questions 返回空数组。\n`) +
+    `内容须覆盖该主题核心考点，不要编造具体真题出处；不确定的数据用约数并说明。`,
+    { schema: topicSchema, system: "你是一位耐心的全科学习导师，擅长按考试大纲把一个主题整理成复习材料。", timeout_secs: 120 },
+  );
+  const [row] = await db.insert(schema.materials).values({
+    profileId: profile.id, title: args.topic, category: args.category,
+    subcategory: args.subcategory, targetScore: args.targetScore, examDate: null,
+    subject, level: args.difficulty === "混合" ? "" : args.difficulty,
+    sourceText: result.sourceText.slice(0, 60000),
+  }).returning();
+  if (!row) throw new Error("保存资料失败，请重试。");
+  await db.insert(schema.guides).values({
+    profileId: profile.id, materialId: row.id, summary: result.summary,
+    sectionsJson: JSON.stringify(result.sections), keyTermsJson: JSON.stringify(result.keyTerms),
+  });
+  await db.insert(schema.flashcards).values(
+    result.flashcards.map((c) => ({ profileId: profile.id, materialId: row.id, ...c, dueAt: new Date() })),
+  );
+  let setId: number | null = null;
+  if (result.questions.length) {
+    const [set] = await db.insert(schema.questionSets).values({
+      profileId: profile.id, materialId: row.id, kind: "practice",
+      category: args.category, title: `${args.topic} · 主题练习`, subject,
+    }).returning();
+    if (set) {
+      setId = set.id;
+      await db.insert(schema.questions).values(result.questions.map((q) => ({
+        profileId: profile.id, setId: set.id, stem: q.stem,
+        optionsJson: JSON.stringify(q.options), answerIndex: q.answerIndex,
+        qtype: q.qtype, answerText: q.answerText,
+        acceptableJson: JSON.stringify(q.acceptableAnswers),
+        explanation: q.explanation, mistakeAnalysis: q.mistakeAnalysis,
+        topic: q.topic, difficulty: q.difficulty,
+      })));
+    }
+  }
+  ctx.invalidateQueries();
+  return { id: row.id, cardCount: result.flashcards.length, setId };
+},
+}),
+
 generateQuestions: defineAction({
 description: "Generates mixed-type practice questions, a mock exam, weak-topic drills or similar-to-mistake questions with AI and saves the set.",
 request: z.object({
@@ -2927,7 +3008,7 @@ async handler(ctx, args) {
     `【学习分享】${preview.kindLabel}《${title}》`,
     `来自学习者档案：${profile.name}｜权限：${permLabel}${expiresAt ? `｜有效期至 ${expiresAt.toLocaleDateString("zh-CN")}` : "｜长期有效"}`,
     `分享码：${code}`,
-    "打开 AI 全科智能学习与考试复习平台 →「我的」→ 输入分享码，即可预览" + (args.permission === "view" ? "。" : "并导入到自己的档案。"),
+    "打开 StudyBuddy →「我的」→ 输入分享码，即可预览" + (args.permission === "view" ? "。" : "并导入到自己的档案。"),
     "注：接收者打开本站网址后输入分享码即可；分享码只在本站内有效。",
     "", ...preview.lines.slice(0, 40),
   ].join("\n");
