@@ -1168,14 +1168,29 @@ export function applyLanguage(lang: UiLang) {
   for (const node of nodes) {
     const parent = node.parentElement;
     if (!parent || parent.closest("script,style,textarea,[data-no-translate]")) continue;
+    const current = node.nodeValue ?? "";
     if (lang === "en") {
-      if (!originals.has(node)) originals.set(node, node.nodeValue ?? "");
-      const orig = originals.get(node) ?? "";
+      if (!originals.has(node)) originals.set(node, current);
+      let orig = originals.get(node) ?? "";
+      // React reuses text nodes: if the current value is neither the cached
+      // original nor its translation, React rendered new content into this
+      // node (e.g. header "游客模式" -> profile name after sign-in). Adopt
+      // the new content as the original instead of resurrecting the stale
+      // translation, which pinned the header to "Guest mode" forever.
+      if (current !== orig && current !== translateText(orig)) {
+        originals.set(node, current);
+        orig = current;
+      }
       const translated = translateText(orig);
       if (node.nodeValue !== translated) node.nodeValue = translated;
     } else {
       const orig = originals.get(node);
-      if (orig !== undefined && node.nodeValue !== orig) node.nodeValue = orig;
+      if (orig !== undefined && current !== orig) {
+        // Only revert our own translation; anything else is new React
+        // content and must be kept (and becomes the new original).
+        if (current === translateText(orig)) node.nodeValue = orig;
+        else originals.set(node, current);
+      }
     }
   }
   for (const el of document.querySelectorAll("[placeholder],[title],[aria-label],option[value]")) {
@@ -1187,10 +1202,14 @@ export function applyLanguage(lang: UiLang) {
       if (val === null) continue;
       if (lang === "en") {
         if (!(attr in store)) store[attr] = val;
+        // Same stale-cache guard as text nodes: React may render a new
+        // attribute value into a reused element.
+        if (val !== store[attr] && val !== translateText(store[attr]!)) store[attr] = val;
         const translated = translateText(store[attr]!);
         if (val !== translated) el.setAttribute(attr, translated);
       } else if (attr in store && val !== store[attr]) {
-        el.setAttribute(attr, store[attr]!);
+        if (val === translateText(store[attr]!)) el.setAttribute(attr, store[attr]!);
+        else store[attr] = val;
       }
     }
   }

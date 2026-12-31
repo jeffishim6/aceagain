@@ -57,10 +57,18 @@ const CATEGORIES: { key: CategoryKey; label: string; subs: string[]; targetHint:
 ];
 const categoryOf = (key: string) => CATEGORIES.find((c) => c.key === key) ?? CATEGORIES[0]!;
 const categoryLabel = (key: string) => categoryOf(key).label;
-/** Profile card label: default "school" with no target/date means the user
- * never picked a target exam — say so instead of showing "School Courses". */
-const profileCategoryLabel = (p: { category: string; targetScore?: string; examDate?: string | null }) =>
-  p.category === "school" && !p.targetScore && !p.examDate ? "未设置目标考试" : categoryLabel(p.category);
+/** Profile card subtitle: bound account first, then target/date/PIN.
+ * Exam category is intentionally not shown (Jeff removed it). */
+const profileSubtitle = (p: {
+  targetScore?: string; examDate?: string | null; hasPin?: boolean;
+  email?: string | null; googleEmail?: string | null;
+}, pinLabel = "已设 PIN") => [
+  p.googleEmail ? `Google ${p.googleEmail}` : "",
+  p.email ? `邮箱 ${p.email}` : "",
+  p.targetScore ? `目标 ${p.targetScore}` : "",
+  p.examDate ? `${p.examDate} 考试` : "",
+  p.hasPin ? pinLabel : "",
+].filter(Boolean).join(" · ");
 
 const errMsg = (e: unknown) => (e instanceof Error && e.message ? e.message : "操作失败，请重试。");
 
@@ -231,18 +239,25 @@ export function App() {
         <button type="button" onClick={() => go({ name: "home" })} aria-label="AceAgain 首页" className="shrink-0">
           <Logo size={30} />
         </button>
-        <button type="button" onClick={() => go({ name: "account" })}
-          aria-label={activeProfile ? `我的，当前档案 ${activeProfile.name}` : "我的，游客模式，创建或选择学习者档案"}
+        {/* data-no-translate + language-aware labels: the header identity must
+            always reflect the account state (active profile vs guest), never
+            a stale translation of the pre-login render. */}
+        <button type="button" onClick={() => go({ name: "account" })} data-no-translate
+          aria-label={activeProfile
+            ? (uiLang === "en" ? `Me — current profile ${activeProfile.name}` : `我的，当前档案 ${activeProfile.name}`)
+            : (uiLang === "en" ? "Me — guest mode, create or select a learner profile" : "我的，游客模式，创建或选择学习者档案")}
           className="flex min-w-0 items-center gap-2.5 rounded-full bg-[var(--surface)] py-1.5 pl-1.5 pr-4 text-left">
-          <Avatar profile={activeProfile} size={34} />
+          <Avatar profile={activeProfile} size={34} guestInitial={uiLang === "en" ? "G" : "客"} />
           <span className="min-w-0">
             <span className="block truncate text-sm font-bold leading-tight">
-              {activeProfile ? activeProfile.name : "游客模式"}
+              {activeProfile ? activeProfile.name : (uiLang === "en" ? "Guest mode" : "游客模式")}
             </span>
             <span className="block truncate text-xs leading-tight text-[var(--dim)]">
               {activeProfile
-                ? `${profileCategoryLabel(activeProfile)}${activeProfile.targetScore ? ` · 目标 ${activeProfile.targetScore}` : ""}`
-                : "点此创建档案"}
+                ? ([activeProfile.googleEmail ? `Google ${activeProfile.googleEmail}` : activeProfile.email ? (uiLang === "en" ? `Email ${activeProfile.email}` : `邮箱 ${activeProfile.email}`) : "",
+                    activeProfile.targetScore ? (uiLang === "en" ? `Target ${activeProfile.targetScore}` : `目标 ${activeProfile.targetScore}`) : ""]
+                    .filter(Boolean).join(" · ") || (uiLang === "en" ? "Learner profile" : "学习者档案"))
+                : (uiLang === "en" ? "Tap to create a profile" : "点此创建档案")}
             </span>
           </span>
         </button>
@@ -4657,7 +4672,7 @@ const SHARE_KIND_LABEL_CLIENT: Record<string, string> = {
 };
 const PROFILE_COLORS = ["#111111", "#c81e1e", "#e8590c", "#f08c00", "#2f9e44", "#0e7c7b", "#1971c2", "#5b4bc4", "#a61e4d", "#868e96"];
 
-function Avatar({ profile, size = 40 }: { profile: Profile | null; size?: number }) {
+function Avatar({ profile, size = 40, guestInitial = "客" }: { profile: Profile | null; size?: number; guestInitial?: string }) {
   if (profile?.googleAvatarUrl) {
     return <img src={profile.googleAvatarUrl} alt={`${profile.name} 的头像`} width={size} height={size}
       className="shrink-0 rounded-full object-cover" style={{ width: size, height: size }} />;
@@ -4665,7 +4680,7 @@ function Avatar({ profile, size = 40 }: { profile: Profile | null; size?: number
   return (
     <span aria-hidden className="flex shrink-0 items-center justify-center rounded-full font-bold text-white"
       style={{ width: size, height: size, backgroundColor: profile?.color ?? "#6b7086", fontSize: size * 0.42 }}>
-      {profile ? profile.name.trim().slice(0, 1).toUpperCase() : "客"}
+      {profile ? profile.name.trim().slice(0, 1).toUpperCase() : guestInitial}
     </span>
   );
 }
@@ -5498,13 +5513,7 @@ function AccountView({ go }: { go: (v: View) => void }) {
               <Avatar profile={active} size={52} />
               <div className="min-w-0 flex-1">
                 <p className="truncate text-lg font-bold">{active.name}</p>
-                <p className="truncate text-sm text-[var(--dim)]">
-                  {profileCategoryLabel(active)}
-                  {active.targetScore ? ` · 目标 ${active.targetScore}` : ""}
-                  {active.examDate ? ` · ${active.examDate} 考试` : ""}
-                  {active.hasPin ? " · 已设 PIN" : ""}
-                  {active.email ? ` · 邮箱 ${active.email}` : ""}{active.googleEmail ? ` · Google ${active.googleEmail}` : ""}
-                </p>
+                <p className="truncate text-sm text-[var(--dim)]">{profileSubtitle(active)}</p>
               </div>
               <LockButton onDone={done} onFail={fail} />
             </div>
@@ -5621,11 +5630,7 @@ function ProfileList({ account, active, go, onDone, onFail }: {
                     {isActive && <span className="ml-2 rounded-full bg-[var(--teal)] px-2 py-0.5 text-xs font-semibold text-[var(--on-accent)]">当前档案</span>}
                     {p.isDefault && <span className="ml-2 text-xs text-[var(--dim)]">默认档案</span>}
                   </p>
-                  <p className="truncate text-sm text-[var(--dim)]">
-                    {profileCategoryLabel(p)}{p.targetScore ? ` · 目标 ${p.targetScore}` : ""}
-                    {p.examDate ? ` · ${p.examDate} 考试` : ""}
-                    {p.hasPin ? " · PIN 保护" : ""}{p.email ? ` · 邮箱 ${p.email}` : ""}{p.googleEmail ? ` · Google ${p.googleEmail}` : ""}
-                  </p>
+                  <p className="truncate text-sm text-[var(--dim)]">{profileSubtitle(p, "PIN 保护")}</p>
                 </div>
               </div>
               <div className="mt-3 flex flex-wrap items-center gap-2">
