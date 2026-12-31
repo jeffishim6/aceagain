@@ -2,6 +2,7 @@ import { defineAction, z, type ActionsModule, type Ctx } from "./runtime";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { extractText, getDocumentProxy} from "unpdf";
 import * as schema from "./schema";
+import { seedFor, type SeedResult } from "./seeds";
 
 const MAX_SOURCE = 12000;
 const clip = (s: string, n = MAX_SOURCE) => (s.length > n? s.slice(0, n): s);
@@ -111,7 +112,7 @@ const answered = items.filter((i) => i.given.trim());
 for (const i of items) if (!i.given.trim()) out.set(i.questionId, { correct: false, feedback: "未作答。"});
 if (!answered.length) return out;
 try {
-const result = await ctx.inference.complete(
+const result = await aiComplete(ctx, 
 `请批改以下简答题。判断标准：抓住核心要点即算对，表述不同但意思正确也算对；只答对一部分或概念错误算错。每题给一句简短反馈。\n\n${answered.map((i) => `题目ID ${i.questionId}：${i.stem}\n参考答案：${i.reference}\n学生答案：${i.given}`).join("\n\n")}`,
 {
 schema: z.object({
@@ -357,6 +358,65 @@ async function requireProfile(ctx: Ctx): Promise<ProfileRow> {
   const p = await activeProfile(ctx);
   if (!p) throw new Error(GUEST_SAVE_MSG);
   return p;
+}
+
+/* ---- Admin identity: env ADMIN_EMAILS, server-side verified ---- */
+function adminEmails(ctx: Ctx): string[] {
+  return (ctx.env.ADMIN_EMAILS || "jeffrey696909@gmail.com")
+    .split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
+}
+function isAdminProfile(ctx: Ctx, profile: ProfileRow | null): boolean {
+  if (!profile) return false;
+  const list = adminEmails(ctx);
+  return [profile.email, profile.googleEmail].some((e) => e && list.includes(e.toLowerCase()));
+}
+
+/* ---- Per-person daily AI quota (20 generations/day, admin unlimited) ---- */
+export const AI_DAILY_LIMIT = 20;
+function todayKey(): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles" }).format(new Date());
+}
+async function aiQuotaUsed(ctx: Ctx, profile: ProfileRow | null): Promise<number> {
+  const who = profile ? `p${profile.id}` : viewerKey(ctx);
+  return Number(await getSetting(ctx, `aiQuota:${todayKey()}:${who}`) ?? 0) || 0;
+}
+/** All AI generation goes through here: counts per profile (fallback per
+ * browser), enforces the daily limit server-side, admin exempt. */
+async function aiComplete<S extends z.ZodType>(
+  ctx: Ctx, prompt: string,
+  options: { schema: S; system?: string; images?: { dataBase64: string; mimeType: string; filename?: string }[]; timeout_secs?: number },
+): Promise<z.output<S>> {
+  const profile = await activeProfile(ctx);
+  if (isAdminProfile(ctx, profile)) return ctx.inference.complete(prompt, options);
+  const who = profile ? `p${profile.id}` : viewerKey(ctx);
+  const key = `aiQuota:${todayKey()}:${who}`;
+  const used = Number(await getSetting(ctx, key) ?? 0) || 0;
+  if (used >= AI_DAILY_LIMIT) {
+    throw new Error(`今天的 AI 生成次数已用完（每人每天 ${AI_DAILY_LIMIT} 次）。明天会自动恢复；已生成的资料、卡片和错题都可以继续复习。`);
+  }
+  await setSetting(ctx, key, String(used + 1));
+  try {
+    return await aiComplete(ctx, prompt, options);
+  } catch (e) {
+    await setSetting(ctx, key, String(used)).catch(() => undefined);
+    throw e;
+  }
+}
+
+/* ---- Hot-topic cache: identical topic requests reuse prior AI output ---- */
+type TopicResult = SeedResult;
+async function topicCacheKey(parts: (string | number)[]): Promise<string> {
+  const norm = parts.map((p) => String(p).trim().toLowerCase().replace(/\s+/g, " ")).join("|");
+  return `topicCache:${await sha256Hex(norm)}`;
+}
+async function readTopicCache(ctx: Ctx, key: string): Promise<TopicResult | null> {
+  const raw = await getSetting(ctx, key);
+  if (!raw) return null;
+  try { return JSON.parse(raw) as TopicResult; } catch { return null; }
+}
+async function writeTopicCache(ctx: Ctx, key: string, result: TopicResult) {
+  const raw = JSON.stringify(result);
+  if (raw.length < 90000) await setSetting(ctx, key, raw).catch(() => undefined);
 }
 
 async function setActiveProfile(ctx: Ctx, profileId: number | null) {
@@ -978,7 +1038,6 @@ async function verifyGoogleIdToken(credential: string, clientId: string): Promis
 
 /* ---------------- User feedback ---------------- */
 
-const ADMIN_EMAIL = "jeffrey696909@gmail.com";
 const feedbackOutSchema = z.object({
   id: z.number(), profileId: z.number().nullable(), email: z.string().nullable(),
   type: z.string(), content: z.string(), page: z.string(), status: z.string(),
@@ -987,9 +1046,8 @@ const feedbackOutSchema = z.object({
 
 async function requireAdmin(ctx: Ctx): Promise<ProfileRow> {
   const profile = await activeProfile(ctx);
-  const emails = [profile?.email, profile?.googleEmail].map((e) => e?.toLowerCase());
-  if (!profile || !emails.includes(ADMIN_EMAIL)) {
-    throw new Error("只有站长可以查看用户反馈。");
+  if (!profile || !isAdminProfile(ctx, profile)) {
+    throw new Error("只有管理员可以查看。");
   }
   return profile;
 }
@@ -1311,7 +1369,7 @@ let sourceText = args.sourceText.trim();
 let transcribed = false;
 const file = args.file;
 if (sourceText.length < 20 && file && (file.mimeType === "image/jpeg" || file.mimeType === "image/png")) {
-sourceText = (await ctx.inference.complete(
+sourceText = (await aiComplete(ctx, 
 "请把这张学习资料照片中的全部文字准确转录出来，包括公式、定义和例题。保持原有结构，用换行分段。只输出转录内容，不要添加解释。",
 { schema: z.string(), images: [{ dataBase64: file.dataBase64, mimeType: file.mimeType, filename: file.name}]},
 )).trim();
@@ -1473,7 +1531,7 @@ const profile = await requireProfile(ctx);
 const db = ctx.db<typeof schema>();
 const [m] = await db.select().from(schema.materials).where(eq(schema.materials.id, args.materialId));
 if (!m || m.profileId !== profile.id) throw new Error("找不到这份资料，或它不属于当前档案。");
-const result = await ctx.inference.complete(
+const result = await aiComplete(ctx, 
 `${categoryContext(m)}\n科目：${m.subject}${m.level ? `（${m.level}）` : ""}\n资料标题：${m.title}\n\n学习资料内容：\n${clip(m.sourceText)}\n\n请基于以上资料，并按该考试类别的题型与评分方式组织复习重点（例如 AP 的 FRQ 得分点、雅思 Band 描述、四六级题型分工），（不要编造资料之外的具体事实）生成：一段总览 summary；按知识点分节的复习指南 sections（每节 heading、要点 points、一个帮助理解的 example 例子或例题）；关键术语/公式 keyTerms；以及记忆卡片 flashcards（front 是问题或术语，back 是简洁准确的答案，topic 是所属知识点）。语言与资料一致，资料为中文则用中文。讲解要简单易懂，适合考试复习。`,
 { schema: guideSchema, system: "你是一位耐心的全科学习导师，擅长把教材整理成清晰的复习指南和记忆卡片。", timeout_secs: 120},
 );
@@ -1503,8 +1561,9 @@ request: z.object({
   difficulty: z.enum(["混合", "基础", "中等", "挑战"]).default("混合"),
   questionCount: z.number().int().min(0).max(10).default(5),
   targetScore: z.string().trim().max(30).default(""),
+  forceRegenerate: z.boolean().default(false),
 }),
-response: z.object({ id: z.number(), cardCount: z.number(), setId: z.number().nullable() }),
+response: z.object({ id: z.number(), cardCount: z.number(), setId: z.number().nullable(), source: z.string() }),
 async handler(ctx, args) {
   const profile = await requireProfile(ctx);
   if (!args.topic && !args.units.length) throw new Error("请填写想复习的主题，或勾选要学的单元。");
@@ -1528,7 +1587,10 @@ async handler(ctx, args) {
       topic: z.string(), difficulty: z.enum(["基础", "中等", "挑战"]),
     })).max(10),
   });
-  const result = await ctx.inference.complete(
+  const cacheKey = await topicCacheKey([args.category, args.subcategory, args.topic, args.units.join(";"), profile.language, args.questionCount, args.difficulty]);
+  const cached = args.forceRegenerate ? null
+    : (!args.topic ? seedFor(args.category, args.subcategory, args.units, profile.language) : null) ?? await readTopicCache(ctx, cacheKey);
+  const result = cached ?? await aiComplete(ctx, 
     `${categoryContext({ category: args.category, subcategory: args.subcategory, targetScore: args.targetScore, subject })}\n` +
     `学生想直接按主题复习，没有现成资料。主题：「${topicLabel}」${args.units.length ? `，所选官方单元范围：${args.units.join("；")}，内容只覆盖这些单元` : ""}${args.subcategory ? `（${args.subcategory}）` : ""}，难度偏好：${args.difficulty}。\n\n` +
     `请按该考试的大纲与常见考法，生成一份可直接复习的材料：\n` +
@@ -1572,8 +1634,9 @@ async handler(ctx, args) {
       })));
     }
   }
+  if (!cached) await writeTopicCache(ctx, cacheKey, { interpretedTopic: topicLabel, ...result } as TopicResult);
   ctx.invalidateQueries();
-  return { id: row.id, cardCount: result.flashcards.length, setId };
+  return { id: row.id, cardCount: result.flashcards.length, setId, source: cached ? (cached.sourceText.includes("预置种子内容") ? "seed" : "cache") : "ai" };
 },
 }),
 
@@ -1590,6 +1653,7 @@ request: z.object({
   existingMaterialId: z.number().int().nullable().default(null),
   title: z.string().trim().max(120).default(""),
   sourceText: z.string().max(60000).default(""),
+  forceRegenerate: z.boolean().default(false),
   file: z.object({
     dataBase64: z.string().max(36_000_000),
     mimeType: z.string().max(100),
@@ -1645,7 +1709,7 @@ async handler(ctx, args) {
     let sourceText = args.sourceText.trim();
     const file = args.file;
     if (sourceText.length < 20 && file && (file.mimeType === "image/jpeg" || file.mimeType === "image/png")) {
-      sourceText = (await ctx.inference.complete(
+      sourceText = (await aiComplete(ctx, 
         "请把这张学习资料照片中的全部文字准确转录出来，包括公式、定义和例题。保持原有结构，用换行分段。只输出转录内容，不要添加解释。",
         { schema: z.string(), images: [{ dataBase64: file.dataBase64, mimeType: file.mimeType, filename: file.name }] },
       )).trim();
@@ -1700,7 +1764,19 @@ async handler(ctx, args) {
     flashcards: z.array(z.object({ front: z.string(), back: z.string(), topic: z.string() })).max(20),
     questions: z.array(startQuestionSchema).max(20),
   });
-  const result = await ctx.inference.complete(
+  // Hot-topic cache / AP seed: identical topic-only requests reuse prior
+  // content with zero AI calls (unless forceRegenerate).
+  const cacheable = !material && !hasNewSource && !args.prompt && (!!args.topic || args.units.length > 0);
+  const cacheKey = cacheable
+    ? await topicCacheKey([category, subcategory, args.topic, args.units.join(";"), profile.language, questionCount, args.difficulty])
+    : "";
+  let cacheSource = "";
+  let cached: TopicResult | null = null;
+  if (cacheable && !args.forceRegenerate) {
+    cached = (!args.topic ? seedFor(category, subcategory, args.units, profile.language) : null) ?? await readTopicCache(ctx, cacheKey);
+    if (cached) cacheSource = cached.sourceText.includes("预置种子内容") ? "预置内容" : "热门主题缓存";
+  }
+  const result = cached ?? await aiComplete(ctx, 
     `${categoryContext({ category, subcategory, targetScore: material?.targetScore ?? "", subject })}\n` +
     (args.prompt ? `学生的原话需求：「${args.prompt}」请先理解他想复习什么、想要指南/卡片/练习中的哪些，再按需求生成；interpretedTopic 填你理解的复习主题（简短）。\n` : `interpretedTopic 填复习主题。\n`) +
     (focusLabel ? `复习主题/范围：「${focusLabel}」${args.units.length ? `，所选官方单元：${args.units.join("；")}，内容只覆盖这些单元` : ""}。\n` : "") +
@@ -1716,6 +1792,9 @@ async handler(ctx, args) {
     `不要编造具体真题出处；不确定的数据用约数并说明。`,
     { schema: fullSchema, system: "你是一位耐心的全科学习导师，擅长理解学生的复习需求并按考试大纲整理复习材料。", timeout_secs: 150 },
   );
+  if (cacheable && !cached) {
+    await writeTopicCache(ctx, cacheKey, { ...result, questions: result.questions.slice(0, 10) } as TopicResult);
+  }
   const validQuestions = result.questions.filter((q) => {
     if (q.qtype === "choice") return q.options.length === 4 && q.answerIndex >= 0 && q.answerIndex <= 3;
     if (q.qtype === "truefalse") return q.answerIndex === 0 || q.answerIndex === 1;
@@ -1783,7 +1862,7 @@ async handler(ctx, args) {
   return {
     id: material.id, cardCount: allCards.length, setId,
     tab: (onlyQuestions ? "practice" : onlyCards ? "cards" : "guide") as "guide" | "cards" | "practice",
-    message: `已按「${result.interpretedTopic || material.title}」生成${made}。`,
+    message: `已按「${result.interpretedTopic || material.title}」生成${made}。${cacheSource ? `（来自${cacheSource}，未消耗 AI 额度；勾选强制重新生成可生成新版）` : ""}`,
   };
 },
 }),
@@ -1832,7 +1911,7 @@ const kindLabel = { practice: "专项练习", exam: "模拟考试", mistake_retr
 const typeRule = args.types === "choice"
 ? "全部为四选一选择题（qtype=choice，options 恰好 4 个，answerIndex 为正确选项下标 0-3，answerText 填正确选项的文字，acceptableAnswers 为空数组）。"
 : "题型混合搭配，大致比例：四选一选择题约一半，判断题、填空题、简答题各占一部分（题目少时至少包含选择题和另外一种题型）。各题型字段要求：choice 时 options 恰好 4 个、answerIndex 0-3、answerText 填正确选项文字；truefalse 时 options 恰好为 [\"正确\",\"错误\"]、answerIndex 0 表示正确 1 表示错误、answerText 填「正确」或「错误」；fill 时题干中用 ____ 表示空缺，options 为空数组、answerIndex 为 -1、answerText 填标准答案（尽量简短唯一），acceptableAnswers 列出其他可接受的写法（同义词、带/不带单位等）；short 时 options 为空数组、answerIndex 为 -1、answerText 填参考答案要点（1-3 句），acceptableAnswers 为空数组。";
-const result = await ctx.inference.complete(
+const result = await aiComplete(ctx, 
 `${categoryContext(material)}\n科目：${material.subject}${material.level ? `（${material.level}）` : ""}\n资料标题：${material.title}\n\n学习资料内容：\n${clip(material.sourceText)}\n${mistakeContext}\n\n请生成一套「${kindLabel}」，共 ${args.count} 道题。${typeRule}${focus ? `重点覆盖知识点：${focus}。` : ""}难度要求：${args.difficulty}。每题包含题干 stem、逐步讲解 explanation（简单易懂、讲清为什么对）、mistakeAnalysis（学生容易为什么答错、如何避免）、所属知识点 topic、难度 difficulty。题目必须能从资料内容推出，不要编造资料之外的具体事实；语言与资料一致。title 给这套题起一个简短标题。`,
 { schema: questionsSchema, system: "你是一位经验丰富的全科教师，擅长根据教材出高质量混合题型题目并讲解错因。", timeout_secs: 180},
 );
@@ -2137,7 +2216,7 @@ quiz: "根据学生的问题（或所绑定资料的核心内容）出一道小�
 const citeRule = materialTitle
 ? `回答尽量依据上面资料《${materialTitle}》的内容，并在相关结论后用「（资料依据：……）」简短引用或概括资料中的原话/要点；资料里没有的内容要明确说明「资料中未提及，以下是通用知识」。`
 : "不要编造具体事实；不确定的地方要说明。";
-const answer = await ctx.inference.complete(
+const answer = await aiComplete(ctx, 
 `${context}${weakText}\n${historyText ? `最近对话：\n${historyText}\n` : ""}\n学生的问题：${args.question}\n\n请用简单易懂的语言回答。${modeRule}${citeRule}用学生提问的语言回答。`,
 { schema: z.string(), system: "你是一位耐心、善于把复杂知识讲简单的全科 AI 导师。", timeout_secs: 120},
 );
@@ -2179,7 +2258,7 @@ const ctxLine = categoryContext({ category: cat, subcategory: sub, targetScore: 
 const langRule = args.language === "zh-CN"
 ? "听力材料用中文（普通话）撰写，题目与讲解用中文。"
 : `听力材料用${args.language === "en-GB" ? "英式英语" : "美式英语"}撰写（拼写与表达习惯与之匹配），题目用英文，讲解与错因用中文。`;
-const result = await ctx.inference.complete(
+const result = await aiComplete(ctx, 
 `${ctxLine}\n请为「${CATEGORY_LABEL[cat] ?? cat}${sub ? ` · ${sub}` : ""}」生成一段真实听力练习材料，场景类型：${args.scenario}，难度：${args.difficulty}${args.topic ? `，主题：${args.topic}` : ""}。${langRule}\n${material ? `学生资料《${material.title}》内容节选（听力内容应围绕这些知识点展开，不要编造资料之外的具体事实）：\n${clip(material.sourceText, 6000)}\n` : ""}要求：lines 为分角色台词，每行含 speaker（说话人，如 Woman / Man / Professor / Narrator）和 text（该句原文，适合朗读，不要包含舞台说明）；总长度约 ${args.difficulty === "基础" ? "120-180" : args.difficulty === "挑战" ? "320-450" : "220-320"} 词（中文按字数约 1.5 倍），信息密度与该考试听力一致，包含可考查的细节、数字、态度或推理线索。questions 共 ${args.count} 道四选一选择题，只能靠听懂材料作答（不要出现材料中没提到的信息），每题含 stem、options（恰好 4 个）、answerIndex、explanation（逐步讲解并引用听力中的依据）、mistakeAnalysis（容易听错/选错的原因）、topic（考查点，如 细节定位/主旨/推理/态度）、difficulty。keyPhrases 列出 4-8 个重点词句（phrase + 中文 meaning）。title 给材料起简短标题。`,
 {
 schema: z.object({
@@ -2244,7 +2323,7 @@ let lines: { speaker: string; text: string }[] = [];
 let keyPhrases: { phrase: string; meaning: string }[] = [];
 let setId: number | null = null;
 if (transcript.length >= 40) {
-const result = await ctx.inference.complete(
+const result = await aiComplete(ctx, 
 `下面是学生上传音频的听力稿。请：1) 把它切成分角色台词 lines（能判断说话人就标注，如 Woman/Man/Narrator，不能判断用 Narrator；逐句切分，不要改写原文）；2) 基于听力稿出 ${args.count} 道四选一听力理解题 questions（stem、options 恰好 4 个、answerIndex、explanation 引用稿中依据、mistakeAnalysis、topic 考查点、difficulty），题目语言与听力稿一致、讲解用中文；3) keyPhrases 重点词句 4-8 个（phrase + 中文 meaning）。\n\n听力稿：\n${clip(transcript)}`,
 {
 schema: z.object({
@@ -2449,7 +2528,7 @@ if (args.materialId && profile) {
   if (material && material.profileId !== profile.id) material = undefined;
 }
 const cat = material?.category ?? args.category;
-const result = await ctx.inference.complete(
+const result = await aiComplete(ctx, 
 `${categoryContext({ category: cat, subcategory: material?.subcategory ?? "", targetScore: material?.targetScore ?? "", subject: material?.subject ?? "" })}\n请生成一道口语练习题，模板：${args.template}${args.topic ? `，主题：${args.topic}` : ""}。${material ? `围绕学生资料《${material.title}》的内容出题，内容节选：\n${clip(material.sourceText, 4000)}\n` : ""}要求：prompt 为题目原文（英语考试用英文题目，中文类考试用中文）；cuePoints 为答题要点提示（如 IELTS Part 2 的 You should say 要点，3-5 条，没有则给结构提示）；prepSec 与 speakSec 按该考试真实计时（如 TOEFL 独立口语准备 15 秒、答题 45 秒；IELTS Part 2 准备 60 秒、答题 120 秒；日常口语准备 30 秒、答题 90 秒）；tips 用中文给一句答题策略。`,
 {
 schema: z.object({
@@ -2507,7 +2586,7 @@ if (args.materialId) {
   if (material && material.profileId !== profile.id) throw new Error("这份资料不属于当前档案。");
 }
 const cat = material?.category ?? args.category;
-const result = await ctx.inference.complete(
+const result = await aiComplete(ctx, 
 `${categoryContext({ category: cat, subcategory: material?.subcategory ?? "", targetScore: material?.targetScore ?? "", subject: material?.subject ?? "" })}\n口语模板：${args.template}\n题目：${args.prompt}${args.cuePoints ? `\n答题要点：${args.cuePoints}` : ""}\n学生作答转写（${args.transcriptSource === "recognition" ? "浏览器语音识别" : "学生手动输入"}，可能有识别误差，不要把明显的识别错字当作学生的语法错误）：\n${args.transcript}\n\n录音时长 ${args.durationSec} 秒，语速约 ${wpm} ${words >= 10 ? "词/分钟 (WPM)" : "字/分钟"}，填充词约 ${fillerCount} 个，重复词约 ${repeats} 处。\n请按该考试的口语评分标准给出反馈（中文讲解，例句保留原文语言）：scoreLabel 为预估分数（如「预估 Band 6.5」「预估 22/30」「预估良好」）并注明是基于转写的估计；taskCompletion 任务完成度、fluency 流利度（结合语速/填充词/重复）、grammar 语法、vocabulary 词汇、coherence 结构与连贯性，各 1-3 句具体点评；pronunciationNote 必须明确说明：当前无法直接分析音频发音，发音可懂度只能根据转写完整度与语速粗略估计，并给出可执行的发音练习建议，不要假装听到了具体发音错误；corrections 逐句纠正 3-6 处（original 原句、corrected 改后、note 原因）；upgrades 给 3-5 个升级表达；modelAnswer 给一份示范回答（长度符合答题时长）；nextDrill 给下一次专项练习建议。`,
 {
 schema: z.object({
@@ -2615,7 +2694,7 @@ if (args.materialId && profile) {
 const tpl = WRITING_TEMPLATES[args.template] ?? WRITING_TEMPLATES.custom!;
 const cat = material?.category ?? args.category;
 const needsSource = ["toefl_integrated", "toefl_academic_discussion", "ap_lang_synthesis", "ap_lang_rhetorical", "ap_history_dbq", "gaokao_continuation", "cet4_translation", "cet6_translation", "ielts_task1_academic", "kaoyan1_big", "kaoyan2_big"].includes(args.template);
-const result = await ctx.inference.complete(
+const result = await aiComplete(ctx, 
 `${categoryContext({ category: cat, subcategory: material?.subcategory ?? "", targetScore: material?.targetScore ?? "", subject: material?.subject ?? "" })}
 请生成一道写作题，模板：${tpl.label}。任务说明：${tpl.taskNote} 建议时间 ${tpl.minutes} 分钟，字数 ${tpl.wordsLabel}。${args.topic ? `主题/方向：${args.topic}。` : ""}${material ? `围绕学生资料《${material.title}》出题，可把资料内容作为论据或材料来源，内容节选：\n${clip(material.sourceText, 5000)}\n` : ""}
 要求：prompt 为题目原文（英语考试用英文题目并保留真实考试的指令句；翻译题的 prompt 只写指令，中文原文放 sourceMaterial；高考读后续写的 prompt 写指令，故事原文与两段段首句放 sourceMaterial；图表题在 sourceMaterial 中用文字/表格形式给出完整数据）。sourceMaterial：${needsSource ? "给出该题型必需的配套材料（阅读短文+讲座要点转述/教授与同学发言/来源材料摘要/史料摘要/图表数据/中文原文/故事原文），内容要足够支撑作答，长度适中" : "没有配套材料时返回空字符串"}。outlineHints 给 3-5 条提纲提示（中文）；evidenceHints 给 3-5 个可用论据/例子方向（中文，注明例子类型）；tips 用中文给一句审题与时间分配策略。题目难度与话题贴近真实考试，不要出已经烂大街的原题照抄。`,
@@ -2645,7 +2724,7 @@ response: z.object({ text: z.string(), kind: z.string() }),
 async handler(ctx, args) {
 const file = args.file;
 if (file.mimeType === "image/jpeg" || file.mimeType === "image/png") {
-const text = (await ctx.inference.complete(
+const text = (await aiComplete(ctx, 
 "请把这张作文照片中的全部文字准确转录出来：保留原有分段与标点，英文保持原拼写（不要纠正学生的错误，批改需要看到原文）；看不清的字词用 [无法辨认] 标记；只输出转录内容，不要添加解释或批改。",
 { schema: z.string(), images: [{ dataBase64: file.dataBase64, mimeType: file.mimeType, filename: file.name }], timeout_secs: 180 },
 )).trim();
@@ -2755,7 +2834,7 @@ if (args.parentAttemptId) {
   [parent] = await db.select().from(schema.writingAttempts).where(eq(schema.writingAttempts.id, args.parentAttemptId));
   if (parent && parent.profileId !== profile.id) parent = undefined;
 }
-const result = await ctx.inference.complete(
+const result = await aiComplete(ctx, 
 `${categoryContext({ category: cat, subcategory: material?.subcategory ?? "", targetScore: args.targetScore || material?.targetScore || "", subject: material?.subject ?? "" })}
 写作模板：${tpl.label}。任务说明：${tpl.taskNote} 建议时间 ${tpl.minutes} 分钟，字数要求 ${tpl.wordsLabel}。
 评分标准：${tpl.rubric}${args.customRubric ? `\n学生提供的自定义 rubric（优先按此逐项给分）：\n${args.customRubric}` : ""}
@@ -2897,7 +2976,7 @@ const fb = parseJson<WritingFeedback>(attempt.feedbackJson, EMPTY_WRITING_FEEDBA
 const tags = (fb.errorTags ?? []).map((e) => `${e.tag}（${e.count} 次）`).join("、") || "写作语言准确性";
 const examples = (fb.annotations ?? []).slice(0, 6).map((a) => `原句：${a.original}\n问题：${a.issueType}；改后：${a.corrected}`).join("\n");
 const materialId = await writingCardMaterialId(ctx, profile.id, attempt.materialId);
-const result = await ctx.inference.complete(
+const result = await aiComplete(ctx, 
 `学生刚完成一篇「${attempt.templateLabel}」写作批改，高频错误类型：${tags}。\n批注示例：\n${examples}\n请生成 ${args.count} 道针对性专项练习，专门练这些错误类型：题型混合选择题（choice，4 个选项）、填空题（fill）和简答改错题（short，题干给出病句要求改写，answerText 给参考改法）。每题 stem 清楚，options 对 choice 给 4 项、其他题型给空数组，answerIndex 对 choice 给正确下标、其他给 -1，acceptableAnswers 给填空的可接受答案。explanation 逐步讲解，mistakeAnalysis 分析为什么容易错，topic 写对应的错误类型（如「写作·冠词」），difficulty 按基础/中等/挑战。title 写「写作纠错专项 · ${attempt.templateLabel}」。不要原样照抄学生原句出题，换新句子练同一规则。`,
 {
 schema: questionsSchema,
@@ -2947,6 +3026,7 @@ request: z.object({}),
 response: z.object({
   viewerKind: z.string(),
   isGuest: z.boolean(),
+  isAdmin: z.boolean(),
   activeProfileId: z.number().nullable(),
   profiles: z.array(profileOutSchema),
   google: z.object({
@@ -2960,6 +3040,7 @@ async handler(ctx) {
   return {
     viewerKind: viewerKind(ctx),
     isGuest: !active,
+    isAdmin: isAdminProfile(ctx, active),
     activeProfileId: active?.id ?? null,
     profiles: await Promise.all(mine.map((p) => profileOut(ctx, p))),
     google: {
@@ -4084,6 +4165,42 @@ async handler(ctx, args) {
     type: args.type, content: args.content, page: args.page, viewerKey: key,
   }).returning({ id: schema.feedback.id });
   return { ok: true, id: row!.id };
+},
+}),
+
+getAiQuota: defineAction({
+description: "Returns the current user's daily AI generation usage and limit (admin unlimited).",
+request: z.object({}),
+response: z.object({ used: z.number(), limit: z.number(), remaining: z.number(), unlimited: z.boolean() }),
+async handler(ctx) {
+  const profile = await activeProfile(ctx);
+  const unlimited = isAdminProfile(ctx, profile);
+  const used = unlimited ? 0 : await aiQuotaUsed(ctx, profile);
+  return { used, limit: AI_DAILY_LIMIT, remaining: Math.max(0, AI_DAILY_LIMIT - used), unlimited };
+},
+}),
+
+getAdminOverview: defineAction({
+description: "Site overview for the admin section: profile/material/feedback counts and today's AI calls (admin only).",
+request: z.object({}),
+response: z.object({
+  profileCount: z.number(), materialCount: z.number(), questionSetCount: z.number(),
+  feedbackTotal: z.number(), feedbackUnread: z.number(), aiCallsToday: z.number(),
+  aiDailyLimit: z.number(),
+}),
+async handler(ctx) {
+  await requireAdmin(ctx);
+  const db = ctx.db<typeof schema>();
+  const count = async (rows: Promise<{ id: number }[]>) => (await rows).length;
+  const [profileCount, materialCount, questionSetCount, feedbackTotal, feedbackUnread] = await Promise.all([
+    count(db.select({ id: schema.profiles.id }).from(schema.profiles)),
+    count(db.select({ id: schema.materials.id }).from(schema.materials)),
+    count(db.select({ id: schema.questionSets.id }).from(schema.questionSets)),
+    count(db.select({ id: schema.feedback.id }).from(schema.feedback)),
+    count(db.select({ id: schema.feedback.id }).from(schema.feedback).where(eq(schema.feedback.status, "unread"))),
+  ]);
+  const aiCallsToday = Number(await getSetting(ctx, `aiCalls:${todayKey()}`) ?? 0) || 0;
+  return { profileCount, materialCount, questionSetCount, feedbackTotal, feedbackUnread, aiCallsToday, aiDailyLimit: AI_DAILY_LIMIT };
 },
 }),
 

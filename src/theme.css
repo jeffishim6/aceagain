@@ -35,8 +35,9 @@
   --space-accent: var(--accent);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] {
+    color-scheme: dark;
     --bg: #12141f;
     --surface: #1b1e2e;
     --surface2: #23273d;
@@ -51,7 +52,6 @@
     --coral-bg: #40231b;
     --teal: #4fd1c5;
     --teal-bg: #173a39;
-  }
 }
 
 body { font-family: system-ui, "PingFang SC", "Microsoft YaHei", sans-serif; }
@@ -79,7 +79,7 @@ body { font-family: system-ui, "PingFang SC", "Microsoft YaHei", sans-serif; }
 button { cursor: pointer; transition: opacity .15s ease, background-color .15s ease, transform .1s ease; }
 button:not(:disabled):active { transform: scale(.98); }
 button:disabled { cursor: not-allowed; }
-input, textarea, select { color: var(--text); }
+input, textarea, select { color: var(--text); background-color: var(--surface); }
 input::placeholder, textarea::placeholder { color: var(--dim); opacity: .8; }
 @media (prefers-reduced-motion: reduce) {
   button { transition: none; }

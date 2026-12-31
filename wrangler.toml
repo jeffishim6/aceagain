@@ -39,6 +39,9 @@ GOOGLE_CLIENT_ID = "917967367871-719a6pdceub1qdbqdutj8r4bc03ru3c8.apps.googleuse
 B2_BUCKET = "studybuddy-files"
 B2_ENDPOINT = "s3.us-west-004.backblazeb2.com"
 B2_REGION = "us-west-004"
+# Site admin emails (comma-separated). Signing in with one of these
+# emails (Google or email login) unlocks the admin section in 我的.
+ADMIN_EMAILS = "jeffrey696909@gmail.com"
 
 [ai]
 binding = "AI"

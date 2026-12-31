@@ -144,6 +144,15 @@ export function App() {
   const dashboard = useQuery({ queryKey: ["dashboard"], queryFn: () => api.getDashboard({}) });
   const account = useQuery({ queryKey: ["account"], queryFn: () => api.getAccount({}) });
   const [uiLang, setUiLang] = useState<UiLang>(() => initialLanguage());
+  const [theme, setTheme] = useState<"light" | "dark">(() => {
+    const saved = safeStorage.get("uiTheme");
+    if (saved === "light" || saved === "dark") return saved;
+    return typeof window !== "undefined" && window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  });
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    safeStorage.set("uiTheme", theme);
+  }, [theme]);
   useEffect(() => {
     safeStorage.set("uiLanguage", uiLang);
     (window as unknown as { __uiLanguage?: string }).__uiLanguage = uiLang;
@@ -213,6 +222,11 @@ export function App() {
           </span>
         </button>
         <div className="flex shrink-0 gap-2">
+          <button type="button" onClick={() => setTheme(theme === "dark" ? "light" : "dark")} data-no-translate
+            aria-label={theme === "dark" ? (uiLang === "en" ? "Switch to light background" : "切换到白色背景") : (uiLang === "en" ? "Switch to dark background" : "切换到深色背景")}
+            className="inline-flex items-center rounded-full bg-[var(--surface)] px-3 py-2 text-sm font-semibold">
+            {theme === "dark" ? "☀️" : "🌙"}
+          </button>
           <button type="button" onClick={toggleLang} data-no-translate
             aria-label={uiLang === "en" ? "切换到中文" : "Switch to English"}
             className="inline-flex items-center gap-1.5 rounded-full bg-[var(--surface)] px-3.5 py-2 text-sm font-semibold">
@@ -406,7 +420,7 @@ function Home({ data, loading, error, onRetry, go }: {
         <p className="mt-1 text-sm font-medium text-white/90">错过的题，再 Ace 一次</p>
         <p className="mt-2 max-w-md text-sm leading-relaxed text-white/85">上传资料或输入主题，AI 生成复习指南、记忆卡片与练习题，陪你把考试复习到位。</p>
         <p className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold text-white ring-1 ring-white/30">
-          <Sparkles className="h-3.5 w-3.5" aria-hidden />免费使用 · AI 每日额度有限
+          <Sparkles className="h-3.5 w-3.5" aria-hidden />免费使用 · 每人每天 20 次 AI 生成
         </p>
       </div>
       <h1 className="font-serif-cn text-3xl font-bold leading-tight">今天复习什么？</h1>
@@ -884,6 +898,8 @@ function StartPanel({ materials, go, initialCategory = "school" }: {
   const [file, setFile] = useState<File | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [prompt, setPrompt] = useState("");
+  const [forceRegenerate, setForceRegenerate] = useState(false);
+  const quota = useQuery({ queryKey: ["aiQuota"], queryFn: () => api.getAiQuota({}) });
   const [error, setError] = useState("");
   const [stageNote, setStageNote] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
@@ -931,7 +947,7 @@ function StartPanel({ materials, go, initialCategory = "school" }: {
         category, subcategory: subcategory.trim(), difficulty,
         questionCount: questionCount === "auto" ? null : Number(questionCount),
         existingMaterialId: existingId ? Number(existingId) : null,
-        title: "", sourceText, file: payload,
+        title: "", sourceText, file: payload, forceRegenerate,
       });
     },
     onSuccess: (r) => { qc.invalidateQueries(); go({ name: "material", id: r.id, tab: r.tab }); },
@@ -1088,7 +1104,17 @@ function StartPanel({ materials, go, initialCategory = "school" }: {
           className="w-full rounded-full bg-[var(--accent)] py-3 font-semibold text-[var(--on-accent)] disabled:opacity-60">
           {busy ? <Spinner label={stageNote || "AI 正在生成…"} /> : "生成复习"}
         </button>
-        <p className="text-xs text-[var(--dim)]">免费使用，AI 每日额度有限：额度用完后当天 AI 生成不可用，次日自动恢复。AI 生成内容仅供参考，请与教材和老师要求核对。保存需要学习者档案，游客请先在「我的」创建档案。</p>
+        <label className="flex items-center gap-2 text-xs text-[var(--dim)]">
+          <input type="checkbox" checked={forceRegenerate} onChange={(e) => setForceRegenerate(e.target.checked)} />
+          强制重新生成（不使用热门主题缓存，消耗 AI 额度）
+        </label>
+        <p className="text-xs text-[var(--dim)]">
+          免费使用 · 每人每天 20 次 AI 生成
+          {quota.data ? (quota.data.unlimited
+            ? " · 管理员不限次"
+            : ` · 今日已用 ${quota.data.used} 次，剩余 ${quota.data.remaining} 次`) : ""}
+          。额度用完后当天 AI 生成不可用，次日自动恢复；热门主题可能直接复用缓存、不消耗额度。AI 生成内容仅供参考，请与教材和老师要求核对。保存需要学习者档案，游客请先在「我的」创建档案。
+        </p>
       </form>
     </section>
   );
@@ -5288,10 +5314,11 @@ function FeedbackDialog({ page, onClose }: { page: string; onClose: () => void }
   );
 }
 
-function FeedbackAdminSection({ active }: { active: Profile | null }) {
+function FeedbackAdminSection({ isAdmin }: { isAdmin: boolean }) {
   const qc = useQueryClient();
-  const isAdmin = [active?.email, active?.googleEmail]
-    .some((e) => e?.toLowerCase() === "jeffrey696909@gmail.com");
+  const overview = useQuery({
+    queryKey: ["adminOverview"], queryFn: () => api.getAdminOverview({}), enabled: isAdmin,
+  });
   const list = useQuery({
     queryKey: ["feedback"], queryFn: () => api.listFeedback({ limit: 100 }), enabled: isAdmin,
   });
@@ -5302,9 +5329,25 @@ function FeedbackAdminSection({ active }: { active: Profile | null }) {
   if (!isAdmin) return null;
   const items = list.data?.items ?? [];
   return (
-    <section className="rounded-[var(--radius)] bg-[var(--surface)] p-5" aria-label="用户反馈">
-      <div className="flex items-center gap-2">
-        <h2 className="font-serif-cn text-lg font-bold">用户反馈</h2>
+    <section className="rounded-[var(--radius)] bg-[var(--surface)] p-5" aria-label="管理员专区">
+      <h2 className="font-serif-cn text-lg font-bold">管理员专区</h2>
+      <p className="mt-1 text-xs text-[var(--dim)]">管理员身份由服务端按登录邮箱校验（ADMIN_EMAILS），用管理员邮箱登录即生效。</p>
+      {overview.data && (
+        <dl className="mt-3 grid grid-cols-3 gap-2 text-center">
+          {[
+            ["档案数", overview.data.profileCount], ["资料数", overview.data.materialCount],
+            ["题集数", overview.data.questionSetCount], ["反馈总数", overview.data.feedbackTotal],
+            ["反馈未读", overview.data.feedbackUnread], ["今日 AI 调用", overview.data.aiCallsToday],
+          ].map(([label, value]) => (
+            <div key={label as string} className="rounded-lg bg-[var(--surface2)] p-2.5">
+              <dd className="text-lg font-bold">{value}</dd>
+              <dt className="text-xs text-[var(--dim)]">{label}</dt>
+            </div>
+          ))}
+        </dl>
+      )}
+      <div className="mt-5 flex items-center gap-2">
+        <h3 className="font-serif-cn text-base font-bold">用户反馈</h3>
         {(list.data?.unreadCount ?? 0) > 0 && (
           <span className="rounded-full bg-[var(--coral)] px-2 py-0.5 text-xs font-bold text-white">
             {list.data!.unreadCount} 条未读
@@ -5412,7 +5455,7 @@ function AccountView({ go }: { go: (v: View) => void }) {
 
         <GoogleSection account={data} active={active} onDone={done} />
 
-        <FeedbackAdminSection active={active} />
+        <FeedbackAdminSection isAdmin={!!data.isAdmin} />
 
 
         <ProfileList account={data} active={active} go={go} onDone={done} onFail={fail} />

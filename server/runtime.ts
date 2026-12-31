@@ -76,6 +76,8 @@ export interface Env {
   /** Optional: viewer id (see /api/whoami) allowed to edit the Google
    *  Client ID from the UI. Normally leave unset and use GOOGLE_CLIENT_ID. */
   OWNER_VIEWER_ID?: string;
+  /** Comma-separated admin emails (site owner). Default in wrangler.toml. */
+  ADMIN_EMAILS?: string;
 }
 
 export type Viewer =
@@ -522,9 +524,18 @@ export function createCtx(env: Env, origin: string, viewer: Viewer, uiLanguage: 
       },
     },
     inference: {
-      complete: (prompt, options) => inferenceComplete(env, uiLanguage === "en"
+      complete: async (prompt, options) => {
+        // Global daily AI-call counter for the admin overview (best effort).
+        try {
+          const day = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles" }).format(new Date());
+          const d1 = env.DB as { prepare: (s: string) => { bind: (...a: unknown[]) => { run: () => Promise<unknown> } } };
+          await d1.prepare("INSERT INTO settings(key,value) VALUES(?,'1') ON CONFLICT(key) DO UPDATE SET value=CAST(value AS INTEGER)+1")
+            .bind(`aiCalls:${day}`).run();
+        } catch { /* counter is best-effort */ }
+        return inferenceComplete(env, uiLanguage === "en"
         ? prompt + "\n\n[Output language: The student's interface language is English. Write all explanatory output in English — study guides, question stems/options for non-language subjects, explanations, error analysis, tutor replies, feedback and tips. Exceptions: language-learning material itself keeps its template language (listening scripts, speaking prompts and model answers, writing prompts, source passages, example sentences, and corrections of the student's own text stay in the language being practiced). Keep JSON keys and any enum values exactly as specified in the schema (e.g. difficulty values stay 基础/中等/挑战).]"
-        : prompt, options),
+        : prompt, options);
+      },
     },
     invalidateQueries() {
       /* The web client refetches via React Query after each mutation. */
