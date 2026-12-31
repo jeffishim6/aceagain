@@ -934,6 +934,7 @@ function StartPanel({ materials, go, initialCategory = "school" }: {
   const [selectedUnits, setSelectedUnits] = useState<string[]>([]);
   const [difficulty, setDifficulty] = useState<"混合" | "基础" | "中等" | "挑战">("混合");
   const [questionCount, setQuestionCount] = useState<string>("auto");
+  const [customQuestionCount, setCustomQuestionCount] = useState<string>("10");
   const [existingId, setExistingId] = useState<string>("");
   const [text, setText] = useState("");
   const [file, setFile] = useState<File | null>(null);
@@ -986,7 +987,7 @@ function StartPanel({ materials, go, initialCategory = "school" }: {
       return api.startReview({
         prompt: prompt.trim(), topic: topic.trim(), units: selectedUnits,
         category, subcategory: subcategory.trim(), difficulty,
-        questionCount: questionCount === "auto" ? null : Number(questionCount),
+        questionCount: questionCount === "auto" ? null : questionCount === "custom" ? Math.min(30, Math.max(1, Math.round(Number(customQuestionCount)) || 10)) : Number(questionCount),
         existingMaterialId: existingId ? Number(existingId) : null,
         title: "", sourceText, file: payload, forceRegenerate,
       });
@@ -1110,7 +1111,16 @@ function StartPanel({ materials, go, initialCategory = "school" }: {
               <option value={0}>不要练习题</option>
               <option value={5}>5 题</option>
               <option value={10}>10 题</option>
+              <option value={15}>15 题</option>
+              <option value={20}>20 题</option>
+              <option value="custom">自定义…</option>
             </select>
+            {questionCount === "custom" && (
+              <input type="number" min={1} max={30} inputMode="numeric" aria-label="自定义练习题量（1–30）"
+                value={customQuestionCount} placeholder="输入题量（1–30）"
+                onChange={(e) => setCustomQuestionCount(e.target.value)}
+                className="mt-2 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5" />
+            )}
           </div>
           <div>
             <label htmlFor="start-diff" className="text-sm font-medium">难度（可选）</label>
@@ -1438,16 +1448,49 @@ function FlashcardDeck({ cards, onGenerate, generating }: {
   );
 }
 
+function QuestionCountPicker({ id, label, value, onChange }: {
+  id: string; label: string; value: number; onChange: (n: number) => void;
+}) {
+  const presets = [5, 10, 15, 20];
+  const isCustom = !presets.includes(value);
+  const [customText, setCustomText] = useState(isCustom ? String(value) : "");
+  return (
+    <div>
+      <span id={`${id}-label`} className="text-sm font-medium">{label}</span>
+      <div className="mt-1.5 flex flex-wrap items-center gap-1.5" role="group" aria-labelledby={`${id}-label`}>
+        {presets.map((n) => (
+          <button key={n} type="button" aria-pressed={value === n} onClick={() => onChange(n)}
+            className={`rounded-full px-3.5 py-2 text-sm font-semibold ${value === n ? "bg-[var(--accent)] text-[var(--on-accent)]" : "bg-[var(--surface2)] text-[var(--dim)]"}`}>
+            {n} 题
+          </button>
+        ))}
+        <label className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-semibold ${isCustom ? "bg-[var(--accent)] text-[var(--on-accent)]" : "bg-[var(--surface2)] text-[var(--dim)]"}`}>
+          自定义
+          <input id={id} type="number" min={1} max={30} inputMode="numeric" aria-label={`${label}自定义数量（1–30）`}
+            value={isCustom ? value : customText} placeholder="1–30"
+            onChange={(e) => {
+              setCustomText(e.target.value);
+              const n = Math.round(Number(e.target.value));
+              if (Number.isFinite(n) && n >= 1) onChange(Math.min(30, n));
+            }}
+            className="w-14 rounded-md border border-[var(--border)] bg-[var(--bg)] px-1.5 py-1 text-center text-sm text-[var(--text)]" />
+        </label>
+      </div>
+    </div>
+  );
+}
+
 function PracticePanel({ detail, go }: { detail: MaterialDetail; go: (v: View) => void }) {
   const qc = useQueryClient();
-  const [count, setCount] = useState(8);
+  const [practiceCount, setPracticeCount] = useState(10);
+  const [examCount, setExamCount] = useState(10);
   const [difficulty, setDifficulty] = useState<"混合" | "基础" | "中等" | "挑战">("混合");
   const [types, setTypes] = useState<"mixed" | "choice">("mixed");
   const [topic, setTopic] = useState("");
   const [error, setError] = useState("");
   const gen = useMutation({
     mutationFn: (kind: "practice" | "exam") => api.generateQuestions({
-      materialId: detail.material.id, kind, count: kind === "exam" ? Math.max(count, 10) : count,
+      materialId: detail.material.id, kind, count: kind === "exam" ? examCount : practiceCount,
       topic: topic.trim(), difficulty, types,
     }),
     onSuccess: ({ setId }) => { qc.invalidateQueries(); go({ name: "quiz", setId }); },
@@ -1466,14 +1509,11 @@ function PracticePanel({ detail, go }: { detail: MaterialDetail; go: (v: View) =
             <input id="q-topic" {...FIELDS.generateQuestions.topic} value={topic} onChange={(e) => setTopic(e.target.value)}
               placeholder="例如：光反应与暗反应的区别" className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5" />
           </div>
-          <div className="grid grid-cols-3 gap-3">
-            <div>
-              <label htmlFor="q-count" className="text-sm font-medium">题量</label>
-              <select id="q-count" value={count} onChange={(e) => setCount(Number(e.target.value))}
-                className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2 py-2.5">
-                {[5, 8, 10, 12, 15, 20].map((n) => <option key={n} value={n}>{n} 题</option>)}
-              </select>
-            </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <QuestionCountPicker id="q-practice-count" label="练习题量" value={practiceCount} onChange={setPracticeCount} />
+            <QuestionCountPicker id="q-exam-count" label="模拟考题量" value={examCount} onChange={setExamCount} />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
             <div>
               <label htmlFor="q-diff" className="text-sm font-medium">难度</label>
               <select id="q-diff" value={difficulty} onChange={(e) => setDifficulty(e.target.value as typeof difficulty)}

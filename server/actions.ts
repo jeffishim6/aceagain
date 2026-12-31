@@ -1061,7 +1061,7 @@ function parseChatIntent(prompt: string) {
   const p = prompt.trim();
   const countMatch = p.match(/(\d{1,2})\s*(?:道|题|questions?|problems?)/i)
     ?? p.match(/(?:出|来|做|give me|make)\s*(\d{1,2})\b/i);
-  const chatCount = countMatch ? Math.max(0, Math.min(20, Number(countMatch[1]))) : null;
+  const chatCount = countMatch ? Math.max(0, Math.min(30, Number(countMatch[1]))) : null;
   const wantsQuestions = /题|练习|模拟考|测验|quiz|questions?|practice|mock exam/i.test(p);
   const wantsCards = /卡片|记忆卡|flashcards?/i.test(p);
   const wantsGuide = /指南|总结|整理|要点|study guide|summary|notes/i.test(p);
@@ -1559,7 +1559,7 @@ request: z.object({
   topic: z.string().trim().max(80).default(""),
   units: z.array(z.string().trim().min(1).max(120)).max(12).default([]),
   difficulty: z.enum(["混合", "基础", "中等", "挑战"]).default("混合"),
-  questionCount: z.number().int().min(0).max(10).default(5),
+  questionCount: z.number().int().min(0).max(30).default(10),
   targetScore: z.string().trim().max(30).default(""),
   forceRegenerate: z.boolean().default(false),
 }),
@@ -1649,7 +1649,7 @@ request: z.object({
   category: categoryEnum.default("school"),
   subcategory: z.string().trim().max(60).default(""),
   difficulty: z.enum(["混合", "基础", "中等", "挑战"]).default("混合"),
-  questionCount: z.number().int().min(0).max(20).nullable().default(null),
+  questionCount: z.number().int().min(0).max(30).nullable().default(null),
   existingMaterialId: z.number().int().nullable().default(null),
   title: z.string().trim().max(120).default(""),
   sourceText: z.string().max(60000).default(""),
@@ -1872,7 +1872,7 @@ description: "Generates mixed-type practice questions, a mock exam, weak-topic d
 request: z.object({
 materialId: z.number().int().nullable().default(null),
 kind: z.enum(["practice", "exam", "mistake_retry", "weak_focus"]),
-count: z.number().int().min(3).max(20).default(8),
+count: z.number().int().min(1).max(30).default(10),
 topic: z.string().trim().max(80).default(""),
 difficulty: z.enum(["混合", "基础", "中等", "挑战"]).default("混合"),
 types: z.enum(["mixed", "choice"]).default("mixed"),
