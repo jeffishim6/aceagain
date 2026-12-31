@@ -412,14 +412,14 @@ function Home({ data, loading, error, onRetry, go }: {
 
   return (
     <div className="pt-6">
-      <div className="anim-pop mb-7 overflow-hidden rounded-[var(--radius)] bg-gradient-to-br sm:mb-8 from-[#232946] via-[#5b2333] to-[#991b1b] px-5 py-5 text-white shadow-md">
+      <div className="anim-pop mb-7 overflow-hidden rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-5 py-5 text-[var(--text)] shadow-sm sm:mb-8">
         <div className="flex items-center gap-3">
-          <Logo size={60} onDark />
+          <Logo size={60} />
           <p className="font-serif-cn text-3xl font-bold tracking-tight" data-no-translate>AceAgain</p>
         </div>
-        <p className="mt-1 text-sm font-medium text-white/90">错过的题，再 Ace 一次</p>
-        <p className="mt-2 max-w-md text-sm leading-relaxed text-white/85">上传资料或输入主题，AI 生成复习指南、记忆卡片与练习题，陪你把考试复习到位。</p>
-        <p className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold text-white ring-1 ring-white/30">
+        <p className="mt-1 text-sm font-semibold text-[var(--coral)]">错过的题，再 Ace 一次</p>
+        <p className="mt-2 max-w-md text-sm leading-relaxed text-[var(--dim)]">上传资料或输入主题，AI 生成复习指南、记忆卡片与练习题，陪你把考试复习到位。</p>
+        <p className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-[var(--surface2)] px-3 py-1 text-xs font-semibold text-[var(--text)] ring-1 ring-[var(--border)]">
           <Sparkles className="h-3.5 w-3.5" aria-hidden />免费使用 · 每人每天 20 次 AI 生成
         </p>
       </div>
@@ -513,7 +513,7 @@ function Home({ data, loading, error, onRetry, go }: {
           <div className="mt-8 flex items-center justify-between">
             <h2 className="font-serif-cn text-xl font-bold">{categoryFilter === "all" ? "我的资料" : `${categoryLabel(categoryFilter)}资料`}</h2>
             <button type="button" onClick={() => setShowTopic((s) => !s)} aria-expanded={showTopic}
-              className="inline-flex items-center gap-1 rounded-full bg-[var(--teal)] px-4 py-2 text-sm font-semibold text-white">
+              className="inline-flex items-center gap-1 rounded-full bg-[var(--teal)] px-4 py-2 text-sm font-semibold text-[var(--on-accent)]">
               <Sparkles className="h-4 w-4" aria-hidden />开始复习
             </button>
           </div>
@@ -1008,7 +1008,7 @@ function StartPanel({ materials, go, initialCategory = "school" }: {
                 return (
                   <button key={label} type="button" aria-pressed={active} data-unit-en={`${i + 1}. ${unit.en}`}
                     onClick={() => setSelectedUnits((prev) => active ? prev.filter((x) => x !== label) : [...prev, label])}
-                    className={`rounded-full px-3 py-1.5 text-[13px] ${active ? "bg-[var(--teal)] font-semibold text-white" : "bg-[var(--surface2)] text-[var(--dim)]"}`}>
+                    className={`rounded-full px-3 py-1.5 text-[13px] ${active ? "bg-[var(--teal)] font-semibold text-[var(--on-accent)]" : "bg-[var(--surface2)] text-[var(--dim)]"}`}>
                     {label}
                   </button>
                 );
@@ -1383,7 +1383,7 @@ function FlashcardDeck({ cards, onGenerate, generating }: {
             模糊<span className="block text-xs font-normal opacity-80">明天左右</span>
           </button>
           <button type="button" onClick={() => answer("good")} aria-label="记住了，间隔拉长复习（快捷键 3）"
-            className="rounded-2xl bg-[var(--teal)] py-3 font-semibold text-white">
+            className="rounded-2xl bg-[var(--teal)] py-3 font-semibold text-[var(--on-accent)]">
             <span className="inline-flex items-center gap-1"><Check className="h-4 w-4" aria-hidden />记住了</span>
             <span className="block text-xs font-normal opacity-85">间隔拉长</span>
           </button>
@@ -1804,7 +1804,7 @@ function QuizRunner({ setId, go }: { setId: number; go: (v: View) => void }) {
                 className="rounded-full bg-[var(--surface)] px-4 py-2 font-medium">先去补答</button>
             )}
             <button type="button" disabled={submitExam.isPending} onClick={doSubmitExam}
-              className="rounded-full bg-[var(--teal)] px-5 py-2 font-semibold text-white disabled:opacity-60">
+              className="rounded-full bg-[var(--teal)] px-5 py-2 font-semibold text-[var(--on-accent)] disabled:opacity-60">
               {submitExam.isPending ? <Spinner label="交卷批改中…" /> : "确认交卷"}
             </button>
             <button type="button" onClick={() => setConfirmSubmit(false)} className="rounded-full px-4 py-2 font-medium">继续作答</button>
@@ -1821,7 +1821,7 @@ function QuizRunner({ setId, go }: { setId: number; go: (v: View) => void }) {
               className="rounded-full bg-[var(--accent)] py-3 font-semibold text-[var(--on-accent)]">下一题</button>
           ) : (
             <button type="button" disabled={submitExam.isPending} onClick={() => setConfirmSubmit(true)}
-              className="rounded-full bg-[var(--teal)] py-3 font-semibold text-white disabled:opacity-60">
+              className="rounded-full bg-[var(--teal)] py-3 font-semibold text-[var(--on-accent)] disabled:opacity-60">
               {submitExam.isPending ? <Spinner label="交卷中…" /> : `交卷（已答 ${answeredCount}/${set.questions.length}）`}
             </button>
           )
@@ -1831,7 +1831,7 @@ function QuizRunner({ setId, go }: { setId: number; go: (v: View) => void }) {
               className="rounded-full bg-[var(--accent)] py-3 font-semibold text-[var(--on-accent)]">下一题</button>
           ) : (
             <button type="button" onClick={() => setFinished(true)}
-              className="rounded-full bg-[var(--teal)] py-3 font-semibold text-white">查看结果</button>
+              className="rounded-full bg-[var(--teal)] py-3 font-semibold text-[var(--on-accent)]">查看结果</button>
           )
         ) : (
           <button type="button" disabled={!isAnswered(q) || submitAnswer.isPending}
@@ -1849,7 +1849,7 @@ function QuizRunner({ setId, go }: { setId: number; go: (v: View) => void }) {
       )}
       {!isExam && gradedCount === set.questions.length && !finished && (
         <button type="button" onClick={() => setFinished(true)}
-          className="mt-3 w-full rounded-full bg-[var(--teal)] py-3 font-semibold text-white">全部答完，查看结果</button>
+          className="mt-3 w-full rounded-full bg-[var(--teal)] py-3 font-semibold text-[var(--on-accent)]">全部答完，查看结果</button>
       )}
       <p className="mt-3 hidden text-center text-xs text-[var(--dim)] sm:block">键盘：数字键 1-4 或 A-D 选择选项</p>
     </div>
@@ -4556,7 +4556,7 @@ const SHARE_KIND_LABEL_CLIENT: Record<string, string> = {
   material: "学习资料", guide: "复习指南", cards: "记忆卡片组", set: "练习/模拟考试",
   listening: "听力练习", writing: "写作题目/批改", progress: "学习进度报告",
 };
-const PROFILE_COLORS = ["#232946", "#0e7c7b", "#b97a12", "#c93f1d", "#5b4bc4", "#1d6fb8", "#8a3b6e", "#3d7a2e"];
+const PROFILE_COLORS = ["#111111", "#404040", "#737373", "#c81e1e", "#262626", "#525252", "#991b1b", "#a3a3a3"];
 
 function Avatar({ profile, size = 40 }: { profile: Profile | null; size?: number }) {
   if (profile?.googleAvatarUrl) {
@@ -5550,7 +5550,7 @@ function ProfileList({ account, active, go, onDone, onFail }: {
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-bold">
                     {p.name}
-                    {isActive && <span className="ml-2 rounded-full bg-[var(--teal)] px-2 py-0.5 text-xs font-semibold text-white">当前档案</span>}
+                    {isActive && <span className="ml-2 rounded-full bg-[var(--teal)] px-2 py-0.5 text-xs font-semibold text-[var(--on-accent)]">当前档案</span>}
                     {p.isDefault && <span className="ml-2 text-xs text-[var(--dim)]">默认档案</span>}
                   </p>
                   <p className="truncate text-sm text-[var(--dim)]">
@@ -5694,7 +5694,7 @@ function CreateProfileForm({ onDone, onFail, go }: {
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
-  const [color, setColor] = useState(PROFILE_COLORS[1] ?? "#0e7c7b");
+  const [color, setColor] = useState(PROFILE_COLORS[1] ?? "#111111");
   const [category, setCategory] = useState<CategoryKey>("school");
   const [targetScore, setTargetScore] = useState("");
   const [examDate, setExamDate] = useState("");
