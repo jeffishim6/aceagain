@@ -13,6 +13,7 @@ import {
 import type { Actions } from "../server/actions";
 import { api, type ApiResponse } from "./api";
 import { applyLanguage, initialLanguage, type UiLang } from "./i18n";
+import { unitsFor } from "./units";
 
 setFailureNoticeText(() => "操作失败，请稍后重试。");
 const FIELDS = actionFields<typeof Actions>();
@@ -189,7 +190,7 @@ export function App() {
       <SafeAreaTopScrim backgroundColor="var(--bg)" />
       <header className="mx-auto flex w-full max-w-3xl items-center justify-between gap-2 px-4 pt-4">
         <button type="button" onClick={() => go({ name: "home" })} aria-label="StudyBuddy 首页" className="shrink-0">
-          <Logo size={38} />
+          <Logo size={30} />
         </button>
         <button type="button" onClick={() => go({ name: "account" })}
           aria-label={activeProfile ? `我的，当前档案 ${activeProfile.name}` : "我的，游客模式，创建或选择学习者档案"}
@@ -387,7 +388,7 @@ function Home({ data, loading, error, onRetry, go }: {
     <div className="pt-6">
       <div className="anim-pop mb-7 overflow-hidden rounded-[var(--radius)] bg-gradient-to-br sm:mb-8 from-[#232946] via-[#0e7c7b] to-[#14b8a6] px-5 py-5 text-white shadow-md">
         <div className="flex items-center gap-3">
-          <Logo size={52} onDark />
+          <Logo size={60} onDark />
           <p className="font-serif-cn text-3xl font-bold tracking-tight" data-no-translate>StudyBuddy</p>
         </div>
         <p className="mt-1 text-sm font-medium text-white/90">AI 智能学习与考试复习平台</p>
@@ -913,13 +914,14 @@ function TopicPanel({ onCreated, initialCategory = "school", embedded = false }:
   const [category, setCategory] = useState<CategoryKey>(initialCategory);
   const [subcategory, setSubcategory] = useState("");
   const [topic, setTopic] = useState("");
+  const [selectedUnits, setSelectedUnits] = useState<string[]>([]);
   const [difficulty, setDifficulty] = useState<"混合" | "基础" | "中等" | "挑战">("混合");
   const [questionCount, setQuestionCount] = useState(5);
   const [error, setError] = useState("");
   const cat = categoryOf(category);
   const submit = useMutation({
     mutationFn: () => api.generateTopicMaterial({
-      category, subcategory: subcategory.trim(), topic: topic.trim(), difficulty, questionCount, targetScore: "",
+      category, subcategory: subcategory.trim(), topic: topic.trim(), units: selectedUnits, difficulty, questionCount, targetScore: "",
     }),
     onSuccess: (r) => { qc.invalidateQueries(); onCreated(r.id); },
     onError: (e) => setError(errMsg(e)),
@@ -938,7 +940,7 @@ function TopicPanel({ onCreated, initialCategory = "school", embedded = false }:
           <div className="mt-1.5 flex flex-wrap gap-1.5" role="group" aria-label="考试 / 学习类别">
             {CATEGORIES.map((c) => (
               <button key={c.key} type="button" aria-pressed={category === c.key}
-                onClick={() => { setCategory(c.key); setSubcategory(""); }}
+                onClick={() => { setCategory(c.key); setSubcategory(""); setSelectedUnits([]); }}
                 className={`rounded-full px-3 py-1.5 text-[13px] ${category === c.key ? "bg-[var(--accent)] font-semibold text-[var(--on-accent)]" : "bg-[var(--surface2)] text-[var(--dim)]"}`}>
                 {c.label}
               </button>
@@ -948,17 +950,40 @@ function TopicPanel({ onCreated, initialCategory = "school", embedded = false }:
         <div className="grid gap-3 sm:grid-cols-2">
           <div>
             <label htmlFor="topic-sub" className="text-sm font-medium">具体考试 / 科目 / 技能</label>
-            <input id="topic-sub" value={subcategory} onChange={(e) => setSubcategory(e.target.value)}
+            <input id="topic-sub" value={subcategory} onChange={(e) => { setSubcategory(e.target.value); setSelectedUnits([]); }}
               list="topic-sub-options" placeholder={cat.subs[0] ? `例如：${cat.subs[0]}` : "填写具体考试或科目"}
               className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5" />
             <datalist id="topic-sub-options">{cat.subs.map((x) => <option key={x} value={x} />)}</datalist>
           </div>
           <div>
             <label htmlFor="topic-name" className="text-sm font-medium">复习主题</label>
-            <input id="topic-name" value={topic} onChange={(e) => setTopic(e.target.value)} required maxLength={80}
+            <input id="topic-name" value={topic} onChange={(e) => setTopic(e.target.value)} maxLength={80}
               placeholder="例如：光合作用 / 高频词汇 / 二次函数"
               className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5" />
           </div>
+
+        {unitsFor(category, subcategory.trim()).length > 0 && (
+          <div>
+            <span className="text-sm font-medium">按官方单元选范围（可多选）</span>
+            <p className="mt-0.5 text-xs text-[var(--dim)]">单元依据官方大纲（如 College Board CED）；勾选后只按所选单元生成，也可以再补一个具体主题。</p>
+            <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="官方单元">
+              {unitsFor(category, subcategory.trim()).map((unit, i) => {
+                const label = `${i + 1}. ${unit.zh}`;
+                const active = selectedUnits.includes(label);
+                return (
+                  <button key={label} type="button" aria-pressed={active} data-unit-en={`${i + 1}. ${unit.en}`}
+                    onClick={() => setSelectedUnits((prev) => active ? prev.filter((x) => x !== label) : [...prev, label])}
+                    className={`rounded-full px-3 py-1.5 text-[13px] ${active ? "bg-[var(--teal)] font-semibold text-white" : "bg-[var(--surface2)] text-[var(--dim)]"}`}>
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+            {selectedUnits.length > 0 && (
+              <p className="mt-1.5 text-xs text-[var(--teal)]">已选 {selectedUnits.length} 个单元</p>
+            )}
+          </div>
+        )}
           <div>
             <label htmlFor="topic-diff" className="text-sm font-medium">难度</label>
             <select id="topic-diff" value={difficulty} onChange={(e) => setDifficulty(e.target.value as typeof difficulty)}
@@ -976,7 +1001,7 @@ function TopicPanel({ onCreated, initialCategory = "school", embedded = false }:
           </div>
         </div>
         {error && <ErrorNote text={error} />}
-        <button type="submit" disabled={submit.isPending || topic.trim().length < 2}
+        <button type="submit" disabled={submit.isPending || (topic.trim().length < 2 && selectedUnits.length === 0)}
           className="w-full rounded-full bg-[var(--accent)] py-3 font-semibold text-[var(--on-accent)] disabled:opacity-50">
           {submit.isPending ? <Spinner label="AI 正在按主题生成…" /> : "生成复习材料"}
         </button>

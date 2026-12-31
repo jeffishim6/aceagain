@@ -1,0 +1,215 @@
+/* Official syllabus units for topic generation.
+ * AP unit lists follow the College Board Course and Exam Description (CED)
+ * for each subject. Other exams list their official sections/skills.
+ * Subjects not listed here fall back to free-text topic entry. */
+export type ExamUnit = { zh: string; en: string };
+const u = (zh: string, en: string): ExamUnit => ({ zh, en });
+
+export const EXAM_UNITS: Record<string, ExamUnit[]> = {
+  // ---- AP (College Board CED) ----
+  "AP Calculus AB": [
+    u("极限与连续", "Limits and Continuity"),
+    u("微分的定义与基本性质", "Differentiation: Definition and Fundamental Properties"),
+    u("复合、隐函数与反函数微分", "Differentiation: Composite, Implicit, and Inverse Functions"),
+    u("微分的情境应用", "Contextual Applications of Differentiation"),
+    u("微分的分析应用", "Analytical Applications of Differentiation"),
+    u("积分与变化的累积", "Integration and Accumulation of Change"),
+    u("微分方程", "Differential Equations"),
+    u("积分的应用", "Applications of Integration"),
+  ],
+  "AP Calculus BC": [
+    u("极限与连续", "Limits and Continuity"),
+    u("微分的定义与基本性质", "Differentiation: Definition and Fundamental Properties"),
+    u("复合、隐函数与反函数微分", "Differentiation: Composite, Implicit, and Inverse Functions"),
+    u("微分的情境应用", "Contextual Applications of Differentiation"),
+    u("微分的分析应用", "Analytical Applications of Differentiation"),
+    u("积分与变化的累积", "Integration and Accumulation of Change"),
+    u("微分方程", "Differential Equations"),
+    u("积分的应用", "Applications of Integration"),
+    u("参数方程、极坐标与向量函数", "Parametric Equations, Polar Coordinates, and Vector-Valued Functions"),
+    u("无穷数列与级数", "Infinite Sequences and Series"),
+  ],
+  "AP Biology": [
+    u("生命的化学", "Chemistry of Life"),
+    u("细胞结构与功能", "Cell Structure and Function"),
+    u("细胞能量学", "Cellular Energetics"),
+    u("细胞通讯与细胞周期", "Cell Communication and Cell Cycle"),
+    u("遗传", "Heredity"),
+    u("基因表达与调控", "Gene Expression and Regulation"),
+    u("自然选择", "Natural Selection"),
+    u("生态学", "Ecology"),
+  ],
+  "AP Chemistry": [
+    u("原子结构与性质", "Atomic Structure and Properties"),
+    u("分子与离子化合物结构", "Molecular and Ionic Compound Structure and Properties"),
+    u("分子间作用力", "Intermolecular Forces and Properties"),
+    u("化学反应", "Chemical Reactions"),
+    u("动力学", "Kinetics"),
+    u("热力学", "Thermodynamics"),
+    u("平衡", "Equilibrium"),
+    u("酸与碱", "Acids and Bases"),
+    u("热力学的应用", "Applications of Thermodynamics"),
+  ],
+  "AP Physics 1": [
+    u("运动学", "Kinematics"),
+    u("力与平动动力学", "Force and Translational Dynamics"),
+    u("功、能量与功率", "Work, Energy, and Power"),
+    u("线动量", "Linear Momentum"),
+    u("力矩与转动动力学", "Torque and Rotational Dynamics"),
+    u("旋转系统的能量与动量", "Energy and Momentum of Rotating Systems"),
+    u("振动", "Oscillations"),
+  ],
+  "AP Physics 2": [
+    u("热力学", "Thermodynamics"),
+    u("电场力、电场与电势", "Electric Force, Field, and Potential"),
+    u("电路", "Electric Circuits"),
+    u("磁与电磁", "Magnetism and Electromagnetism"),
+    u("几何光学", "Geometric Optics"),
+    u("波、声音与物理光学", "Waves, Sound, and Physical Optics"),
+    u("现代物理", "Modern Physics"),
+  ],
+  "AP Physics C": [
+    u("力学：运动学", "Mechanics: Kinematics"),
+    u("力学：牛顿定律", "Mechanics: Newton's Laws"),
+    u("力学：功、能量与功率", "Mechanics: Work, Energy, and Power"),
+    u("力学：动量", "Mechanics: Linear Momentum"),
+    u("力学：转动", "Mechanics: Rotation"),
+    u("力学：振动与万有引力", "Mechanics: Oscillations and Gravitation"),
+    u("电磁：静电学", "E&M: Electrostatics"),
+    u("电磁：导体、电容与电介质", "E&M: Conductors, Capacitors, and Dielectrics"),
+    u("电磁：电路", "E&M: Electric Circuits"),
+    u("电磁：磁场", "E&M: Magnetic Fields"),
+    u("电磁：电磁感应", "E&M: Electromagnetism"),
+  ],
+  "AP US History (APUSH)": [
+    u("1491–1607 美洲原住民与欧洲接触", "1491–1607: Native Societies and European Contact"),
+    u("1607–1754 殖民地北美", "1607–1754: Colonial North America"),
+    u("1754–1800 革命与建国", "1754–1800: Revolution and the New Nation"),
+    u("1800–1848 扩张与改革", "1800–1848: Expansion and Reform"),
+    u("1844–1877 内战与重建", "1844–1877: Civil War and Reconstruction"),
+    u("1865–1898 工业化与镀金时代", "1865–1898: Industrialization and the Gilded Age"),
+    u("1890–1945 进步主义、战争与大萧条", "1890–1945: Progressivism, War, and Depression"),
+    u("1945–1980 冷战与民权", "1945–1980: Cold War and Civil Rights"),
+    u("1980–至今 当代美国", "1980–Present: Contemporary America"),
+  ],
+  "AP World History": [
+    u("1200–1450 全球文明", "The Global Tapestry (1200–1450)"),
+    u("1450–1750 贸易网络", "Networks of Exchange (1450–1750)"),
+    u("1450–1750 陆地帝国", "Land-Based Empires (1450–1750)"),
+    u("1450–1750 跨洋互联", "Transoceanic Interconnections (1450–1750)"),
+    u("1750–1900 革命", "Revolutions (1750–1900)"),
+    u("1750–1900 工业化后果", "Consequences of Industrialization (1750–1900)"),
+    u("1900–至今 全球冲突", "Global Conflict (1900–Present)"),
+    u("1900–至今 冷战与去殖民化", "Cold War and Decolonization (1900–Present)"),
+    u("1900–至今 全球化", "Globalization (1900–Present)"),
+  ],
+  "AP Statistics": [
+    u("单变量数据探索", "Exploring One-Variable Data"),
+    u("双变量数据探索", "Exploring Two-Variable Data"),
+    u("数据收集", "Collecting Data"),
+    u("概率、随机变量与分布", "Probability, Random Variables, and Probability Distributions"),
+    u("抽样分布", "Sampling Distributions"),
+    u("分类数据推断：比例", "Inference for Categorical Data: Proportions"),
+    u("定量数据推断：均值", "Inference for Quantitative Data: Means"),
+    u("分类数据推断：卡方", "Inference for Categorical Data: Chi-Square"),
+    u("定量数据推断：斜率", "Inference for Quantitative Data: Slopes"),
+  ],
+  "AP Psychology": [
+    u("行为的生物学基础", "Biological Bases of Behavior"),
+    u("认知", "Cognition"),
+    u("发展与学习", "Development and Learning"),
+    u("社会心理学与人格", "Social Psychology and Personality"),
+    u("心理与身体健康", "Mental and Physical Health"),
+  ],
+  "AP Computer Science A": [
+    u("基本类型", "Primitive Types"),
+    u("对象使用", "Using Objects"),
+    u("布尔表达式与 if 语句", "Boolean Expressions and if Statements"),
+    u("迭代", "Iteration"),
+    u("类写作", "Writing Classes"),
+    u("数组", "Array"),
+    u("ArrayList", "ArrayList"),
+    u("二维数组", "2D Array"),
+    u("继承", "Inheritance"),
+    u("递归", "Recursion"),
+  ],
+  "AP Computer Science Principles": [
+    u("创造性开发", "Creative Development"),
+    u("数据", "Data"),
+    u("算法与编程", "Algorithms and Programming"),
+    u("计算机系统与网络", "Computer Systems and Networks"),
+    u("计算的影响", "Impact of Computing"),
+  ],
+  "AP Microeconomics": [
+    u("基本经济概念", "Basic Economic Concepts"),
+    u("供给与需求", "Supply and Demand"),
+    u("生产、成本与完全竞争", "Production, Cost, and the Perfect Competition Model"),
+    u("不完全竞争", "Imperfect Competition"),
+    u("要素市场", "Factor Markets"),
+    u("市场失灵与政府作用", "Market Failure and the Role of Government"),
+  ],
+  "AP Macroeconomics": [
+    u("基本经济概念", "Basic Economic Concepts"),
+    u("经济指标与商业周期", "Economic Indicators and the Business Cycle"),
+    u("国民收入与价格决定", "National Income and Price Determination"),
+    u("金融部门", "Financial Sector"),
+    u("稳定政策的长期后果", "Long-Run Consequences of Stabilization Policies"),
+    u("开放经济：国际贸易与金融", "Open Economy: International Trade and Finance"),
+  ],
+  "AP Environmental Science": [
+    u("生命世界：生态系统", "The Living World: Ecosystems"),
+    u("生命世界：生物多样性", "The Living World: Biodiversity"),
+    u("种群", "Populations"),
+    u("地球系统与资源", "Earth Systems and Resources"),
+    u("土地与水资源利用", "Land and Water Use"),
+    u("能源资源与消费", "Energy Resources and Consumption"),
+    u("大气污染", "Atmospheric Pollution"),
+    u("水与陆地污染", "Aquatic and Terrestrial Pollution"),
+    u("全球变化", "Global Change"),
+  ],
+  "AP Human Geography": [
+    u("地理思维", "Thinking Geographically"),
+    u("人口与迁移模式", "Population and Migration Patterns"),
+    u("文化模式与过程", "Cultural Patterns and Processes"),
+    u("政治模式与过程", "Political Patterns and Processes"),
+    u("农业与乡村土地利用", "Agriculture and Rural Land-Use Patterns"),
+    u("城市与城市土地利用", "Cities and Urban Land-Use Patterns"),
+    u("工业与经济发展", "Industrial and Economic Development Patterns"),
+  ],
+  "AP English Language": [
+    u("修辞情境与主张", "Rhetorical Situation and Claims"),
+    u("论据与证据选择", "Choosing Evidence"),
+    u("推理与组织", "Reasoning and Organization"),
+    u("风格与修辞手法", "Style and Rhetorical Choices"),
+    u("综合写作（Synthesis）", "Synthesis Essay"),
+    u("修辞分析写作", "Rhetorical Analysis Essay"),
+    u("议论文写作", "Argument Essay"),
+  ],
+  "AP English Literature": [
+    u("短篇小说：结构与人物", "Short Fiction: Structure and Character"),
+    u("诗歌：意象与象征", "Poetry: Imagery and Symbolism"),
+    u("长篇小说与戏剧", "Longer Fiction and Drama"),
+    u("文学论证写作", "Literary Argument Essay"),
+    u("诗歌分析写作", "Poetry Analysis Essay"),
+    u("散文分析写作", "Prose Fiction Analysis Essay"),
+  ],
+  // ---- Other exams: official sections / skills ----
+  "TOEFL 托福": [u("阅读", "Reading"), u("听力", "Listening"), u("口语", "Speaking"), u("写作", "Writing")],
+  "IELTS 雅思": [u("听力", "Listening"), u("阅读", "Reading"), u("写作 Task 1", "Writing Task 1"), u("写作 Task 2", "Writing Task 2"), u("口语", "Speaking")],
+  "四级 CET-4": [u("写作", "Writing"), u("听力", "Listening"), u("阅读 · 选词填空", "Reading: Banked Cloze"), u("阅读 · 长篇阅读/信息匹配", "Reading: Matching"), u("阅读 · 仔细阅读", "Reading: Careful Reading"), u("翻译", "Translation"), u("词汇", "Vocabulary")],
+  "六级 CET-6": [u("写作", "Writing"), u("听力", "Listening"), u("阅读 · 选词填空", "Reading: Banked Cloze"), u("阅读 · 长篇阅读/信息匹配", "Reading: Matching"), u("阅读 · 仔细阅读", "Reading: Careful Reading"), u("翻译", "Translation"), u("词汇", "Vocabulary")],
+  SAT: [u("阅读与写作", "Reading and Writing"), u("数学", "Math")],
+  ACT: [u("英语", "English"), u("数学", "Math"), u("阅读", "Reading"), u("科学", "Science"), u("写作", "Writing")],
+};
+
+/** Units for a category + subcategory selection, if officially defined. */
+export function unitsFor(category: string, subcategory: string): ExamUnit[] {
+  if (subcategory && EXAM_UNITS[subcategory]) return EXAM_UNITS[subcategory]!;
+  if (category === "toefl") return EXAM_UNITS["TOEFL 托福"]!;
+  if (category === "ielts") return EXAM_UNITS["IELTS 雅思"]!;
+  if (category === "cet4") return EXAM_UNITS["四级 CET-4"]!;
+  if (category === "cet6") return EXAM_UNITS["六级 CET-6"]!;
+  if (category === "sat") return EXAM_UNITS["SAT"]!;
+  if (category === "act") return EXAM_UNITS["ACT"]!;
+  return [];
+}

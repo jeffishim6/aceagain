@@ -1439,7 +1439,8 @@ description: "Generates a study material from just a topic (no upload needed): A
 request: z.object({
   category: categoryEnum.default("school"),
   subcategory: z.string().trim().max(60).default(""),
-  topic: z.string().trim().min(2, "请填写想复习的主题").max(80),
+  topic: z.string().trim().max(80).default(""),
+  units: z.array(z.string().trim().min(1).max(120)).max(12).default([]),
   difficulty: z.enum(["混合", "基础", "中等", "挑战"]).default("混合"),
   questionCount: z.number().int().min(0).max(10).default(5),
   targetScore: z.string().trim().max(30).default(""),
@@ -1447,8 +1448,10 @@ request: z.object({
 response: z.object({ id: z.number(), cardCount: z.number(), setId: z.number().nullable() }),
 async handler(ctx, args) {
   const profile = await requireProfile(ctx);
+  if (!args.topic && !args.units.length) throw new Error("请填写想复习的主题，或勾选要学的单元。");
   const db = ctx.db<typeof schema>();
   const subject = (args.subcategory || CATEGORY_LABEL[args.category] || args.category).slice(0, 40);
+  const topicLabel = args.topic || args.units.join("、").slice(0, 80);
   const topicSchema = z.object({
     sourceText: z.string().min(200),
     summary: z.string(),
@@ -1468,7 +1471,7 @@ async handler(ctx, args) {
   });
   const result = await ctx.inference.complete(
     `${categoryContext({ category: args.category, subcategory: args.subcategory, targetScore: args.targetScore, subject })}\n` +
-    `学生想直接按主题复习，没有现成资料。主题：「${args.topic}」${args.subcategory ? `（${args.subcategory}）` : ""}，难度偏好：${args.difficulty}。\n\n` +
+    `学生想直接按主题复习，没有现成资料。主题：「${topicLabel}」${args.units.length ? `，所选官方单元范围：${args.units.join("；")}，内容只覆盖这些单元` : ""}${args.subcategory ? `（${args.subcategory}）` : ""}，难度偏好：${args.difficulty}。\n\n` +
     `请按该考试的大纲与常见考法，生成一份可直接复习的材料：\n` +
     `1. sourceText：该主题的知识要点正文（分小节、含核心定义/公式/易错点/典型例题思路，800-2000 字），开头标注「AI 按主题生成，仅供参考，请与教材/老师要求核对」。\n` +
     `2. summary 总览；sections 分节复习指南（heading、points、example）；keyTerms 关键术语；flashcards 记忆卡片（front 问题、back 简洁答案、topic 知识点）。\n` +
@@ -1479,7 +1482,7 @@ async handler(ctx, args) {
     { schema: topicSchema, system: "你是一位耐心的全科学习导师，擅长按考试大纲把一个主题整理成复习材料。", timeout_secs: 120 },
   );
   const [row] = await db.insert(schema.materials).values({
-    profileId: profile.id, title: args.topic, category: args.category,
+    profileId: profile.id, title: topicLabel.slice(0, 120), category: args.category,
     subcategory: args.subcategory, targetScore: args.targetScore, examDate: null,
     subject, level: args.difficulty === "混合" ? "" : args.difficulty,
     sourceText: result.sourceText.slice(0, 60000),
@@ -1496,7 +1499,7 @@ async handler(ctx, args) {
   if (result.questions.length) {
     const [set] = await db.insert(schema.questionSets).values({
       profileId: profile.id, materialId: row.id, kind: "practice",
-      category: args.category, title: `${args.topic} · 主题练习`, subject,
+      category: args.category, title: `${topicLabel} · 主题练习`.slice(0, 120), subject,
     }).returning();
     if (set) {
       setId = set.id;
